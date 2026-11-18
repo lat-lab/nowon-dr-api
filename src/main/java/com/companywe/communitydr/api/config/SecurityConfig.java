@@ -1,5 +1,6 @@
 package com.companywe.communitydr.api.config;
 
+import com.companywe.communitydr.api.constant.PermissionCd;
 import com.companywe.communitydr.api.jwt.JwtAccessDeniedHandler;
 import com.companywe.communitydr.api.jwt.JwtAuthenticationEntryPoint;
 import com.companywe.communitydr.api.jwt.JwtFilter;
@@ -49,6 +50,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests()
                 // 토큰 없이 부를 수 있는 주소는 JwtFilter.PERMIT_ALL 한 곳에서 관리한다
                 .requestMatchers(JwtFilter.PERMIT_ALL).permitAll()
+                // 참여자용은 참여자만, 운영자용은 운영자만 부를 수 있다
+                .requestMatchers("/app/**").hasRole(PermissionCd.MEMBER.name())
+                .requestMatchers("/admin/**").hasAnyRole(PermissionCd.SYSTEM_ADMIN.name(), PermissionCd.BUILDING_ADMIN.name())
                 .anyRequest().authenticated()
 
                 .and()

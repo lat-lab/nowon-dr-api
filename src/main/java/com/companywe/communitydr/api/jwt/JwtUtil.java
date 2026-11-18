@@ -18,7 +18,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
+import com.companywe.communitydr.api.constant.PermissionCd;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+
 import java.security.Key;
+import java.util.List;
 import java.util.Date;
 import java.util.UUID;
 
@@ -115,12 +119,14 @@ public class JwtUtil implements InitializingBean {
 
         String userUuid = ((JwtPrincipal) authentication.getPrincipal()).getUserUuid();
         String userId = ((JwtPrincipal) authentication.getPrincipal()).getUserId();
+        Long permissionId = ((JwtPrincipal) authentication.getPrincipal()).getPermissionId();
 
         String token = Jwts.builder()
                 .setSubject(userUuid)
                 .setIssuer(issuer)
                 .claim("userUuid", userUuid)
                 .claim("userId", userId)
+                .claim("pId", permissionId)
                 .setIssuedAt(iat)
                 .setExpiration(exp)
                 .signWith(this.key, SignatureAlgorithm.HS256)
@@ -135,7 +141,15 @@ public class JwtUtil implements InitializingBean {
         String userUuid = getDataFromToken(token, "userUuid");
         String userId = getDataFromToken(token, "userId");
 
-        JwtPrincipal principal = new JwtPrincipal(userUuid, userId);
-        return new UserAuthentication(principal, token, null);
+        Long permissionId = Long.valueOf(getDataFromToken(token, "pId"));
+
+        // 권한 번호를 스프링 시큐리티 권한으로 바꾼다 (/app 은 참여자, /admin 은 운영자만)
+        PermissionCd permissionCd = PermissionCd.of(permissionId);
+        List<SimpleGrantedAuthority> authorities = permissionCd == null
+                ? List.of()
+                : List.of(new SimpleGrantedAuthority(permissionCd.role()));
+
+        JwtPrincipal principal = new JwtPrincipal(userUuid, userId, permissionId);
+        return new UserAuthentication(principal, token, authorities);
     }
 }

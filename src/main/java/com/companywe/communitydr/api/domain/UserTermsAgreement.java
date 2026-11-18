@@ -31,4 +31,11 @@ public class UserTermsAgreement {
 
     @Column(name = "agr_dtm")
     private LocalDateTime agreeDateTime;
+
+    public UserTermsAgreement(UUID userUuid, Long termsId, Boolean agreeFlag) {
+        this.userUuid = userUuid;
+        this.termsId = termsId;
+        this.agreeFlag = agreeFlag;
+        this.agreeDateTime = LocalDateTime.now();
+    }
 }

@@ -46,4 +46,19 @@ public class UserAccessLog {
 
     @Column(name = "log_crt_dtm", updatable = false)
     private LocalDateTime logCrtDateTime;
+
+    @Builder
+    public UserAccessLog(String url, String urlMethod, String acesActCd, String ip,
+                         String browser, String userId, String userName, Long pId, String pName) {
+        this.url = url;
+        this.urlMethod = urlMethod;
+        this.acesActCd = acesActCd;
+        this.ip = ip;
+        this.browser = browser;
+        this.userId = userId;
+        this.userName = userName;
+        this.pId = pId;
+        this.pName = pName;
+        this.logCrtDateTime = LocalDateTime.now();
+    }
 }

@@ -27,6 +27,10 @@ public class JwtFilter extends GenericFilterBean {
             "/",
             "/api",
             "/auth/login",
+            "/auth/signup",
+            "/auth/signup/**",
+            "/auth/terms/**",
+            "/auth/kakao/**",
     };
 
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();

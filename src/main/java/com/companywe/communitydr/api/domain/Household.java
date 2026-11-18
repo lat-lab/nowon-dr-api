@@ -46,4 +46,20 @@ public class Household extends BaseEntity {
     @Column(name = "del_flag", nullable = false)
     @ColumnDefault("false")
     private Boolean delFlag;
+
+    /** 가입: 세대에 계정을 연결한다. 한 세대에는 계정 하나만 연결된다. */
+    public void join(Users user) {
+        this.user = user;
+        this.joinDateTime = LocalDateTime.now();
+    }
+
+    /** 탈퇴: 세대와 계정의 연결을 끊는다. 세대는 다시 가입할 수 있다. */
+    public void leave() {
+        this.user = null;
+        this.joinDateTime = null;
+    }
+
+    public void updateMobileNumber(String mobileNumber) {
+        this.mobileNumber = mobileNumber;
+    }
 }

@@ -45,4 +45,16 @@ public class CreditHistory extends BaseTimeEntity {
 
     @Column(name = "pay_user_id", length = 50)
     private String payUserId;
+
+    @Builder
+    public CreditHistory(Users user, DrEvent event, String creditTypeCode, Integer creditAmount,
+                         String creditStatusCode, LocalDate creditDate, LocalDateTime confirmDateTime) {
+        this.user = user;
+        this.event = event;
+        this.creditTypeCode = creditTypeCode;
+        this.creditAmount = creditAmount;
+        this.creditStatusCode = creditStatusCode;
+        this.creditDate = creditDate;
+        this.confirmDateTime = confirmDateTime;
+    }
 }

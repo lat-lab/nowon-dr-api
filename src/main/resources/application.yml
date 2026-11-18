@@ -34,3 +34,15 @@ jwt:
   secret: ${JWT_SECRET}
   refresh-token-validity-in-seconds: 1209600
   access-token-validity-in-seconds: 1800
+
+cdr:
+  # 거주자 명단 전화번호 암호화 키 (base64, 32바이트)
+  enc-key: ${ENC_KEY}
+  credit:
+    # 회원가입 크레딧 (원). 0 이면 적립하지 않는다
+    signup: ${SIGNUP_CREDIT:1000}
+
+# 카카오 로그인: 키를 받으면 .env 의 KAKAO_REST_API_KEY, KAKAO_REDIRECT_URI 에 넣는다
+kakao:
+  rest-api-key: ${KAKAO_REST_API_KEY:}
+  redirect-uri: ${KAKAO_REDIRECT_URI:}

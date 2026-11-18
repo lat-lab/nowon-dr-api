@@ -11,4 +11,16 @@ public enum PermissionCd {
     MEMBER(3L);         // 참여자(세대주)
 
     private Long id;
+
+    /** 스프링 시큐리티 권한 이름 (ROLE_ 접두어 포함) */
+    public String role() {
+        return "ROLE_" + name();
+    }
+
+    public static PermissionCd of(Long id) {
+        for (PermissionCd cd : values()) {
+            if (cd.id.equals(id)) return cd;
+        }
+        return null;
+    }
 }

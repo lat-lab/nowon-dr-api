@@ -74,4 +74,39 @@ public class Users extends BaseEntity {
 
     @Column(name = "del_dtm")
     private LocalDateTime delDateTime;
+
+    @Builder
+    public Users(Permission permission, String userId, String pwd, String userName, String mobileNumber,
+                 String email, String loginTypeCode, String kakaoId, String nickName, String ageGroupCode) {
+        this.permission = permission;
+        this.userId = userId;
+        this.pwd = pwd;
+        this.userName = userName;
+        this.mobileNumber = mobileNumber;
+        this.email = email;
+        this.loginTypeCode = loginTypeCode;
+        this.kakaoId = kakaoId;
+        this.nickName = nickName;
+        this.ageGroupCode = ageGroupCode;
+        this.notiUseFlag = true;
+        this.delFlag = false;
+        this.pwdResetDateTime = LocalDateTime.now();
+    }
+
+    public void updatePwd(String pwd) {
+        this.pwd = pwd;
+        this.pwdResetDateTime = LocalDateTime.now();
+    }
+
+    public void updateLastLoginDateTime() {
+        this.lastLoginDateTime = LocalDateTime.now();
+    }
+
+    /** 탈퇴. 같은 아이디·카카오 계정으로 다시 가입할 수 있도록 아이디와 카카오 번호를 비운다. */
+    public void withdraw() {
+        this.delFlag = true;
+        this.delDateTime = LocalDateTime.now();
+        this.userId = "withdrawn:" + this.userUuid;
+        this.kakaoId = null;
+    }
 }
