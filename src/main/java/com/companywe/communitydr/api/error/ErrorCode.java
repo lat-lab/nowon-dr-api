@@ -1,0 +1,73 @@
+package com.companywe.communitydr.api.error;
+
+import com.companywe.communitydr.api.constant.LangCd;
+import com.companywe.communitydr.api.domain.ErrorMessageManagement;
+import com.companywe.communitydr.api.repository.ErrorMessageManagementRepository;
+import jakarta.annotation.PostConstruct;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+/**
+ * 오류 코드. 코드 번호와 문구는 err_msg_mng 테이블에서 읽어 채운다.
+ * (enum 이름 = err_msg_mng.err_nm)
+ */
+@Getter
+@RequiredArgsConstructor
+public enum ErrorCode {
+
+    NOT_FOUND_USER,
+    DELETED_USER,
+    NOT_FOUND_PERMISSION,
+    NOT_FOUND_SITE,
+
+    NOT_GRANTED_PERMISSION,
+
+    INVALID_PASSWD,
+    INVALID_JWT,
+    FORBIDDEN,
+    UNAUTHORIZED,
+
+    FAILURE_LOGOUT,
+    FAILURE_JWT_VERIFIED,
+
+    JWT_EXPIRED,
+    NOT_SUPPORT_JWT,
+
+    SERVER_ERROR;
+
+    private String code;
+    private String ko;
+    private String en;
+
+    @Slf4j
+    @Component
+    @Transactional(readOnly = true)
+    @RequiredArgsConstructor
+    public static class ErrorMessageInjector {
+        private final ErrorMessageManagementRepository errorMessageManagementRepository;
+
+        @PostConstruct
+        public void setErrorMessage() {
+            for (ErrorCode errorCode : ErrorCode.values()) {
+                try {
+                    List<ErrorMessageManagement> errorList = errorMessageManagementRepository.findAllByName(errorCode.name());
+                    ErrorMessageManagement koErrInfo = errorList.stream()
+                            .filter(error -> error.getLang().equals(LangCd.KO.getValue())).findAny().orElse(null);
+                    ErrorMessageManagement enErrInfo = errorList.stream()
+                            .filter(error -> error.getLang().equals(LangCd.EN.getValue())).findAny().orElse(null);
+
+                    errorCode.code = koErrInfo.getCode();
+                    errorCode.ko = koErrInfo.getMessage();
+                    errorCode.en = enErrInfo.getMessage();
+                } catch (Exception e) {
+                    log.error("[error-code] {} 의 문구가 err_msg_mng 에 없습니다.", errorCode.name());
+                }
+            }
+        }
+    }
+}

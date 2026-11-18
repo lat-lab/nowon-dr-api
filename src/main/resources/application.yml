@@ -1,0 +1,36 @@
+server:
+  port: 8001
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:communitydr}
+    username: ${DB_USER:cdr}
+    password: ${DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 테이블은 db/init 의 SQL 로만 만든다. 서버는 엔티티와 테이블이 맞는지만 확인한다.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Seoul
+        format_sql: true
+        default_batch_fetch_size: 100
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+logging:
+  level:
+    root: info
+
+jwt:
+  issuer: communitydr
+  header: Authorization
+  # 비밀값은 파일에 적지 않는다. run.sh 가 .env 에 만들어 둔 값을 환경변수로 받는다.
+  secret: ${JWT_SECRET}
+  refresh-token-validity-in-seconds: 1209600
+  access-token-validity-in-seconds: 1800
