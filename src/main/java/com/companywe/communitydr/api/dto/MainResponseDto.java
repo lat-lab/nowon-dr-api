@@ -1,0 +1,19 @@
+package com.companywe.communitydr.api.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+
+/** 메인 화면 조회 결과. 절전 캠페인 상태는 4단계에서 붙는다 */
+@Getter
+@Builder
+@AllArgsConstructor
+public class MainResponseDto {
+    private String siteUuid;
+    private String siteName;
+    /** 후원 문구 */
+    private String sponsorText;
+    /** 참여 가능 세대 수 (전체 세대 수) */
+    private Integer householdCount;
+    private PowerStatusDto power;
+}

@@ -22,6 +22,11 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+  task:
+    scheduling:
+      # 스케줄러 작업이 서로 기다리지 않도록 동시에 돌린다 (수집이 멈춰도 집계·상태 전환은 계속)
+      pool:
+        size: 4
 
 logging:
   level:
@@ -36,6 +41,17 @@ jwt:
   access-token-validity-in-seconds: 1800
 
 cdr:
+  scheduler:
+    # 스케줄러(수집, 집계, 파티션)를 이 서버에서 돌릴지. 배치용으로 따로 띄울 때 화면 응답용 서버는 false
+    enabled: ${SCHEDULER_ENABLED:true}
+  meter:
+    # sample: 예시 값 생성기 / api: 계측 회사 API (규격을 받은 뒤 구현을 추가한다)
+    client: ${METER_CLIENT:sample}
+    api-url: ${METER_API_URL:}
+    api-key: ${METER_API_KEY:}
+    collect-interval-ms: ${METER_COLLECT_INTERVAL_MS:60000}
+    initial-lookback-minutes: 60
+    max-catchup-minutes: 1440
   # 거주자 명단 전화번호 암호화 키 (base64, 32바이트)
   enc-key: ${ENC_KEY}
   credit:
