@@ -29,8 +29,14 @@ public class MainService {
     private final UsersSiteGroupRepository usersSiteGroupRepository;
     private final SiteDrConfigRepository siteDrConfigRepository;
     private final PowerStatusService powerStatusService;
+    private final CampaignStatusService campaignStatusService;
 
     public MainResponseDto getMain() {
+        JwtPrincipal principal = AuthenticationUtil.getPrincipal();
+        UUID userUuid = UUID.fromString(principal.getUserUuid());
+        boolean isMember = PermissionCd.MEMBER.getId().equals(principal.getPermissionId());
+        LocalDateTime now = LocalDateTime.now();
+
         Site site = getLoginSite();
         UUID siteUuid = site.getSiteUuid();
         SiteDrConfig config = siteDrConfigRepository.findById(siteUuid).orElse(null);
@@ -41,7 +47,8 @@ public class MainService {
                 .siteName(site.getSiteName())
                 .sponsorText(config == null ? null : config.getSponsorText())
                 .householdCount(householdCount)
-                .power(powerStatusService.getStatus(siteUuid.toString(), config, householdCount, LocalDateTime.now()))
+                .power(powerStatusService.getStatus(siteUuid.toString(), config, householdCount, now))
+                .campaign(campaignStatusService.getStatus(siteUuid, isMember ? userUuid : null, now))
                 .build();
     }
 

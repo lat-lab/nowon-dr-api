@@ -52,11 +52,18 @@ cdr:
     collect-interval-ms: ${METER_COLLECT_INTERVAL_MS:60000}
     initial-lookback-minutes: 60
     max-catchup-minutes: 1440
+    # 예시 값 생성기 전용: 캠페인 시간에 참여 세대 하나당 낮추는 수요전력 (kW)
+    sample-reduction-kw-per-household: 2.0
   # 거주자 명단 전화번호 암호화 키 (base64, 32바이트)
   enc-key: ${ENC_KEY}
   credit:
-    # 회원가입 크레딧 (원). 0 이면 적립하지 않는다
+    # 고정 적립금 (원). 0 이면 적립하지 않는다
     signup: ${SIGNUP_CREDIT:1000}
+    first: ${FIRST_CREDIT:1000}
+    streak: ${STREAK_CREDIT:1000}
+  event:
+    # 캠페인이 끝난 뒤 정산까지 기다리는 시간 (초). 마지막 1분의 계측값이 들어온 뒤 정산한다
+    settle-delay-seconds: 90
 
 # 카카오 로그인: 키를 받으면 .env 의 KAKAO_REST_API_KEY, KAKAO_REDIRECT_URI 에 넣는다
 kakao:

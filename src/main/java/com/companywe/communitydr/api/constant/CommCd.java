@@ -13,6 +13,11 @@ public final class CommCd {
     public static final class DvcTyp { public static final String METER = "METER", HEATPUMP = "HEATPUMP", EV = "EV"; }
     public static final class Season { public static final String OTHER = "OTHER", SUMMER = "SUMMER"; }
 
+    public static final class EvtStat { public static final String PLANNED = "PLANNED", RUNNING = "RUNNING", ENDED = "ENDED", CANCELED = "CANCELED"; }
+    public static final class AlarmTyp { public static final String PLANNED = "PLANNED", START = "START", END = "END", CANCEL = "CANCEL"; }
+    public static final class Chnl { public static final String KAKAO = "KAKAO", SMS = "SMS"; }
+    public static final class SendRslt { public static final String SUCCESS = "SUCCESS", FAIL = "FAIL", NOT_SENT = "NOT_SENT"; }
+
     /** 공통코드 유형 */
     public static final class Typ { public static final String AGE_GRP = "AGE_GRP"; }
 }

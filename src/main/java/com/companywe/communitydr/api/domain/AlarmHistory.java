@@ -41,4 +41,17 @@ public class AlarmHistory {
 
     @Column(name = "rmk", length = 200)
     private String remark;
+
+    @Builder
+    public AlarmHistory(DrEvent event, String alarmTypeCode, String channelCode, LocalDateTime sendDateTime,
+                        Integer targetCount, Integer successCount, Integer failCount, String remark) {
+        this.event = event;
+        this.alarmTypeCode = alarmTypeCode;
+        this.channelCode = channelCode;
+        this.sendDateTime = sendDateTime;
+        this.targetCount = targetCount;
+        this.successCount = successCount;
+        this.failCount = failCount;
+        this.remark = remark;
+    }
 }

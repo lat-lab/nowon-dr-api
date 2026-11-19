@@ -42,6 +42,21 @@ class SampleMeterClientTest {
     }
 
     @Test
+    void 캠페인_시간에는_참여_세대_수만큼_낮추되_목표량을_넘지_않는다() {
+        LocalDateTime start = day.withHour(13);
+        LocalDateTime end = day.withHour(13).withMinute(30);
+        // 13:00 전에 3세대, 13:10 에 1세대 참여. 목표 7kW, 세대당 2kW
+        SampleMeterClient.SampleEvent event = new SampleMeterClient.SampleEvent(6, start, end, 7.0,
+                List.of(start.minusMinutes(5), start.minusMinutes(3), start.minusMinutes(1), start.plusMinutes(10)));
+        List<SampleMeterClient.SampleEvent> events = List.of(event);
+
+        assertEquals(0.0, client.reductionAt(events, start.minusMinutes(1)));  // 시작 전
+        assertEquals(6.0, client.reductionAt(events, start));                   // 3세대 × 2kW
+        assertEquals(7.0, client.reductionAt(events, start.plusMinutes(10)));   // 4세대면 8kW 지만 목표 7kW 까지만
+        assertEquals(0.0, client.reductionAt(events, end));                     // 종료 시각부터는 원래대로
+    }
+
+    @Test
     void 장치_종류에_맞는_값을_꺼낸다() {
         ParsedReading meter = parser.parse("METER", SampleMeterClient.valueAt("METER", day.withHour(13)));
         ParsedReading heatpump = parser.parse("HEATPUMP", SampleMeterClient.valueAt("HEATPUMP", day.withHour(13)));

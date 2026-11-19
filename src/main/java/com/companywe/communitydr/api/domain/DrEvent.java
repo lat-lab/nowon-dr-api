@@ -56,4 +56,30 @@ public class DrEvent extends BaseEntity {
 
     @Column(name = "cncl_rsn", length = 200)
     private String cancelReason;
+
+    @Builder
+    public DrEvent(Site site, LocalDateTime eventStartDateTime, LocalDateTime eventEndDateTime,
+                   Double targetReductionKw, Integer unitPrice, String eventStatusCode) {
+        this.site = site;
+        this.eventStartDateTime = eventStartDateTime;
+        this.eventEndDateTime = eventEndDateTime;
+        this.targetReductionKw = targetReductionKw;
+        this.unitPrice = unitPrice;
+        this.eventStatusCode = eventStatusCode;
+    }
+
+    /** 기준부하 평균 (kW) */
+    public void updateCblKw(Double cblKw) {
+        this.cblKw = cblKw;
+    }
+
+    public void cancel(String cancelReason) {
+        this.eventStatusCode = "CANCELED";
+        this.cancelReason = cancelReason;
+    }
+
+    /** 캠페인 시간 (시간 단위). 예: 30분 → 0.5 */
+    public double durationHours() {
+        return java.time.Duration.between(eventStartDateTime, eventEndDateTime).toMinutes() / 60.0;
+    }
 }

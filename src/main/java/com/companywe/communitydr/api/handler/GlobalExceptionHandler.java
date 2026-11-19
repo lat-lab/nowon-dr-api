@@ -4,6 +4,7 @@ import com.companywe.communitydr.api.error.ErrorCode;
 import com.companywe.communitydr.api.error.ErrorResponseDto;
 import com.companywe.communitydr.api.error.exception.AuthException;
 import com.companywe.communitydr.api.error.exception.CommonException;
+import com.companywe.communitydr.api.error.exception.EventException;
 import com.companywe.communitydr.api.error.exception.JwtException;
 import com.companywe.communitydr.api.error.exception.PermissionException;
 import com.companywe.communitydr.api.error.exception.UserException;
@@ -47,6 +48,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(JwtException.class)
     public ResponseEntity<ResponseDto> handleJwtException(JwtException e) {
+        ErrorResponseDto errorResponse = new ErrorResponseDto(e.getErrorCode());
+        return ResponseUtil.ERROR(HttpServletResponse.SC_BAD_REQUEST, errorResponse);
+    }
+
+    @ExceptionHandler(EventException.class)
+    public ResponseEntity<ResponseDto> handleEventException(EventException e) {
         ErrorResponseDto errorResponse = new ErrorResponseDto(e.getErrorCode());
         return ResponseUtil.ERROR(HttpServletResponse.SC_BAD_REQUEST, errorResponse);
     }

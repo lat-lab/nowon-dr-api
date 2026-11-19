@@ -34,4 +34,16 @@ public class DrEventParticipation {
 
     @Column(name = "est_crdt")
     private Integer estimatedCredit;
+
+    @Builder
+    public DrEventParticipation(DrEvent event, Users user, Household household, LocalDateTime participationDateTime) {
+        this.event = event;
+        this.user = user;
+        this.household = household;
+        this.participationDateTime = participationDateTime;
+    }
+
+    public void updateEstimatedCredit(Integer estimatedCredit) {
+        this.estimatedCredit = estimatedCredit;
+    }
 }

@@ -31,4 +31,11 @@ public class AlarmHistoryDetail {
     @Column(name = "resend_cnt", nullable = false)
     @ColumnDefault("0")
     private Integer resendCount;
+
+    public AlarmHistoryDetail(Long alarmId, UUID userUuid, String sendResultCode) {
+        this.alarmId = alarmId;
+        this.userUuid = userUuid;
+        this.sendResultCode = sendResultCode;
+        this.resendCount = 0;
+    }
 }

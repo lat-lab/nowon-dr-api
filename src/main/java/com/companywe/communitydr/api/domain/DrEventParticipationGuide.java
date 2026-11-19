@@ -24,4 +24,10 @@ public class DrEventParticipationGuide {
 
     @Column(name = "chk_dtm")
     private LocalDateTime checkDateTime;
+
+    public DrEventParticipationGuide(Long participationId, Long guideId) {
+        this.participationId = participationId;
+        this.guideId = guideId;
+        this.checkDateTime = LocalDateTime.now();
+    }
 }
