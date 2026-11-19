@@ -63,6 +63,9 @@ public enum ErrorCode {
     EVENT_NOT_RUNNING,
     NOT_FOUND_GUIDE,
 
+    // 공지사항
+    NOT_FOUND_NOTICE,
+
     SERVER_ERROR;
 
     private String code;

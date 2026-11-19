@@ -49,7 +49,8 @@ public class PowerStatusDto {
         private Integer nextTier;
         /** 다음 구간까지 남은 사용량 (kWh). 마지막 구간이면 null */
         private Double remainKwh;
-        /** 다음 구간이 시작되는 사용량 (kWh). 예: 400 */
+        /** 현재 구간과 다음 구간이 시작되는 사용량 (kWh). 예: 2구간이면 200, 400 */
+        private Integer tierStartKwh;
         private Integer nextTierStartKwh;
         /** 이번 달 단지 합계 사용량과 세대당 평균 (kWh) */
         private Double monthUsageKwh;

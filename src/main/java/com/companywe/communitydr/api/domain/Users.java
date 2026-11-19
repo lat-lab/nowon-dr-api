@@ -109,4 +109,8 @@ public class Users extends BaseEntity {
         this.userId = "withdrawn:" + this.userUuid;
         this.kakaoId = null;
     }
+
+    public void updateNotiUseFlag(Boolean notiUseFlag) {
+        this.notiUseFlag = notiUseFlag;
+    }
 }

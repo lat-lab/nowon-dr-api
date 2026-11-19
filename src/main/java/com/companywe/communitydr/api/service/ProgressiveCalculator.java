@@ -33,6 +33,7 @@ public final class ProgressiveCalculator {
 
         PowerStatusDto.ProgressiveDto.ProgressiveDtoBuilder builder = PowerStatusDto.ProgressiveDto.builder()
                 .tier(current.tierNo())
+                .tierStartKwh(current.startKwh())
                 .monthUsageKwh(round1(monthUsageKwh))
                 .perHouseholdKwh(round1(perHousehold))
                 .baseCharge(current.baseCharge())

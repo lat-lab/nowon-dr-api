@@ -28,6 +28,7 @@ class ProgressiveCalculatorTest {
         assertEquals(2, result.getTier());
         assertEquals(3, result.getNextTier());
         assertEquals(88.0, result.getRemainKwh());
+        assertEquals(200, result.getTierStartKwh());
         assertEquals(400, result.getNextTierStartKwh());
         // 3구간 진입 시 요금 안내: 기본요금 1,600원 → 7,300원(+5,700원), 전력량 요금 214.6원 → 307.3원(+92.7원)
         assertEquals(1600, result.getBaseCharge());
