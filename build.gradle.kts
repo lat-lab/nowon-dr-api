@@ -30,6 +30,7 @@ dependencies {
 	implementation("org.apache.commons:commons-lang3:3.12.0")
 	implementation("org.apache.commons:commons-collections4:4.4")
 	implementation("io.hypersistence:hypersistence-utils-hibernate-60:3.5.2")
+	implementation("org.apache.poi:poi-ooxml:5.2.5")
 
 	compileOnly(group = "io.jsonwebtoken", name = "jjwt-api", version = "0.11.2")
 	runtimeOnly(group = "io.jsonwebtoken", name = "jjwt-impl", version = "0.11.2")

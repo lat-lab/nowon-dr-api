@@ -30,6 +30,7 @@ public class MainService {
     private final SiteDrConfigRepository siteDrConfigRepository;
     private final PowerStatusService powerStatusService;
     private final CampaignStatusService campaignStatusService;
+    private final AdminCreditService adminCreditService;
 
     public MainResponseDto getMain() {
         JwtPrincipal principal = AuthenticationUtil.getPrincipal();
@@ -49,6 +50,7 @@ public class MainService {
                 .householdCount(householdCount)
                 .power(powerStatusService.getStatus(siteUuid.toString(), config, householdCount, now))
                 .campaign(campaignStatusService.getStatus(siteUuid, isMember ? userUuid : null, now))
+                .credit(isMember ? null : adminCreditService.getTotal(siteUuid))
                 .build();
     }
 

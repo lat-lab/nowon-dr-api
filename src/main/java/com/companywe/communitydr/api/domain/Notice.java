@@ -30,4 +30,22 @@ public class Notice extends BaseEntity {
     @Column(name = "del_flag", nullable = false)
     @ColumnDefault("false")
     private Boolean delFlag;
+
+    @Builder
+    public Notice(Site site, String title, String content) {
+        this.site = site;
+        this.title = title;
+        this.content = content;
+        this.delFlag = false;
+    }
+
+    public void update(String title, String content) {
+        this.title = title;
+        this.content = content;
+    }
+
+    /** 삭제: 목록에서만 뺀다 */
+    public void delete() {
+        this.delFlag = true;
+    }
 }

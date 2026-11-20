@@ -35,6 +35,7 @@ public class EventService {
     private final CblService cblService;
     private final AlarmService alarmService;
     private final JdbcTemplate jdbcTemplate;
+    private final CommonCodeService commonCodeService;
 
     /**
      * 수동 발령.
@@ -78,7 +79,7 @@ public class EventService {
         alarmService.send(event, CommCd.AlarmTyp.PLANNED);
         log.info("[event] {}차 발령: {} ~ {}, 목표 {} kW, 단가 {}원", event.getEventId(), start, end,
                 request.getTargetReductionKw(), request.getUnitPrice());
-        return EventResponseDto.of(event, 0);
+        return EventResponseDto.of(event, 0, commonCodeService.names("EVT_STAT"));
     }
 
     /** 15분 단위, 같은 날, 최소 15분, 지금 이후 */
@@ -111,12 +112,14 @@ public class EventService {
         jdbcTemplate.update("DELETE FROM smd_cbl WHERE evt_id = ?", eventId);
         alarmService.send(event, CommCd.AlarmTyp.CANCEL);
         log.info("[event] {}차 발령 취소: {}", eventId, reason);
-        return EventResponseDto.of(event, (int) drEventParticipationRepository.countByEvent_EventId(eventId));
+        return EventResponseDto.of(event, (int) drEventParticipationRepository.countByEvent_EventId(eventId),
+                commonCodeService.names("EVT_STAT"));
     }
 
     public EventResponseDto get(Long eventId) {
         DrEvent event = getMyEvent(eventId);
-        return EventResponseDto.of(event, (int) drEventParticipationRepository.countByEvent_EventId(eventId));
+        return EventResponseDto.of(event, (int) drEventParticipationRepository.countByEvent_EventId(eventId),
+                commonCodeService.names("EVT_STAT"));
     }
 
     private DrEvent getMyEvent(Long eventId) {

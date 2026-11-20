@@ -1,6 +1,8 @@
 package com.companywe.communitydr.api.repository;
 
 import com.companywe.communitydr.api.domain.DrEvent;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -16,6 +18,14 @@ public interface DrEventRepository extends JpaRepository<DrEvent, Long> {
 
     /** 건물의 예정·진행 캠페인 (시작이 빠른 순) */
     List<DrEvent> findAllBySite_SiteUuidAndEventStatusCodeInOrderByEventStartDateTimeAsc(UUID siteUuid, Collection<String> statusCodes);
+
+    /** 건물의 이벤트를 상태로 골라 최근 것부터 (이벤트 이력) */
+    @Query(value = "select e from DrEvent e join fetch e.site where e.site.siteUuid = :siteUuid and e.eventStatusCode in :statusCodes " +
+            "order by e.eventStartDateTime desc, e.eventId desc",
+            countQuery = "select count(e) from DrEvent e where e.site.siteUuid = :siteUuid and e.eventStatusCode in :statusCodes")
+    Page<DrEvent> findHistory(@Param("siteUuid") UUID siteUuid, @Param("statusCodes") Collection<String> statusCodes, Pageable pageable);
+
+    long countBySite_SiteUuidAndEventStatusCode(UUID siteUuid, String statusCode);
 
     /** 시간이 겹치는 캠페인이 있는지 (취소된 것은 제외) */
     @Query("select count(e) > 0 from DrEvent e where e.site.siteUuid = :siteUuid and e.eventStatusCode <> 'CANCELED' " +

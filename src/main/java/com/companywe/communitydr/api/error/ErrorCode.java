@@ -65,6 +65,9 @@ public enum ErrorCode {
 
     // 공지사항
     NOT_FOUND_NOTICE,
+    // 운영자 화면
+    NOT_FOUND_CREDIT,
+    CREDIT_NOT_PAYABLE,
 
     SERVER_ERROR;
 

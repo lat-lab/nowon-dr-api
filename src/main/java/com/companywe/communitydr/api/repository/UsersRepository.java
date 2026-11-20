@@ -18,6 +18,11 @@ public interface UsersRepository extends JpaRepository<Users, UUID> {
 
     boolean existsByUserId(String userId);
 
+    /** 건물을 담당하는 운영자 중 해당 권한인 계정 */
+    @Query("select g.user from UsersSiteGroup g where g.site.siteUuid = :siteUuid and g.user.delFlag = false " +
+            "and g.user.permission.permissionId = :permissionId order by g.user.userName")
+    List<Users> findOperatorsBySite(@Param("siteUuid") UUID siteUuid, @Param("permissionId") Long permissionId);
+
     /** 건물의 가입 세대 계정 (알람 수신 대상) */
     @Query("select h.user from Household h where h.site.siteUuid = :siteUuid and h.delFlag = false " +
             "and h.user is not null and h.user.delFlag = false")

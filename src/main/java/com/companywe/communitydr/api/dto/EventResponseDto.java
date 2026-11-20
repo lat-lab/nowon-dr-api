@@ -7,6 +7,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
 /** 이벤트(절전 캠페인) 한 건 */
 @Getter
@@ -23,6 +24,7 @@ public class EventResponseDto {
     private Integer unitPrice;
     /** PLANNED 예정 / RUNNING 진행 / ENDED 종료 / CANCELED 취소 */
     private String eventStatusCode;
+    private String eventStatusName;
     /** 기준부하 평균 (kW)과 목표 수요전력 (kW) = 기준부하 − 감축 목표량 */
     private Double cblKw;
     private Double targetDemandKw;
@@ -37,6 +39,11 @@ public class EventResponseDto {
     private String cancelReason;
 
     public static EventResponseDto of(DrEvent event, Integer participantCount) {
+        return of(event, participantCount, null);
+    }
+
+    /** @param statusNames 이벤트 상태 코드 → 이름 (없으면 이름을 비운다) */
+    public static EventResponseDto of(DrEvent event, Integer participantCount, Map<String, String> statusNames) {
         Double cbl = event.getCblKw();
         Double target = event.getTargetReductionKw();
         return EventResponseDto.builder()
@@ -48,6 +55,7 @@ public class EventResponseDto {
                 .targetReductionKw(target)
                 .unitPrice(event.getUnitPrice())
                 .eventStatusCode(event.getEventStatusCode())
+                .eventStatusName(statusNames == null ? null : statusNames.get(event.getEventStatusCode()))
                 .cblKw(cbl)
                 .targetDemandKw(cbl == null || target == null ? null : Math.round((cbl - target) * 10) / 10.0)
                 .expectedSettlementAmount(target == null ? null
