@@ -51,8 +51,32 @@ public class PowerAggregateService {
             from = floor15(first.toLocalDateTime());
         }
         if (!from.isBefore(to)) return 0;
-        if (from.plusDays(MAX_CATCHUP_DAYS).isBefore(to)) to = from.plusDays(MAX_CATCHUP_DAYS);
+        if (from.plusDays(MAX_CATCHUP_DAYS).isBefore(to)) {
+            // 오래 밀렸으면 나눠서 따라잡는다. 그 사이 1분값이 한동안 비어 있었다면 값이 다시 나오는 구간부터 시작한다
+            // (빈 구간만 집계하면 진행 위치가 그대로라 다음 실행도 같은 구간에 머문다)
+            Timestamp firstData = jdbcTemplate.queryForObject(
+                    "SELECT min(\"timestamp\") FROM smd_data_1 WHERE \"timestamp\" >= ?", Timestamp.class, Timestamp.valueOf(from));
+            if (firstData == null) return 0;
+            LocalDateTime firstSlot = floor15(firstData.toLocalDateTime());
+            if (firstSlot.isAfter(from)) from = firstSlot;
+            if (!from.isBefore(to)) return 0;
+            if (from.plusDays(MAX_CATCHUP_DAYS).isBefore(to)) to = from.plusDays(MAX_CATCHUP_DAYS);
+        }
 
+        return upsert15min(from, to);
+    }
+
+    /**
+     * 지정한 구간(from 이상 to 미만, 15분 단위)의 15분값을 다시 계산한다.
+     * 보충 수집으로 예전 구간의 1분값이 뒤늦게 채워졌을 때 쓴다.
+     */
+    @Transactional
+    public int reaggregate15min(LocalDateTime from, LocalDateTime to) {
+        if (!from.isBefore(to)) return 0;
+        return upsert15min(from, to);
+    }
+
+    private int upsert15min(LocalDateTime from, LocalDateTime to) {
         for (LocalDateTime month = from.withDayOfMonth(1); !month.isAfter(to); month = month.plusMonths(1)) {
             partitionService.ensureMonthPartitions(month.toLocalDate());
         }

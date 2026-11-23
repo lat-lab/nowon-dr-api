@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,10 @@ public class EventLifecycleService {
     /** 종료 뒤 정산까지 기다리는 시간 (초). 마지막 1분의 계측값이 들어온 뒤 정산하기 위해서다 */
     @Value("${cdr.event.settle-delay-seconds:90}")
     private int settleDelaySeconds;
+
+    /** 캠페인 구간의 계측값이 다 들어오기를 기다리는 최대 시간 (분). 지나면 있는 값으로 정산한다 */
+    @Value("${cdr.event.settle-max-wait-minutes:1440}")
+    private int settleMaxWaitMinutes;
 
     /** 첫 참여금, 연속 참여금 (원). 0 이면 적립하지 않는다 */
     @Value("${cdr.credit.first:1000}")
@@ -90,6 +95,21 @@ public class EventLifecycleService {
         List<DrEventParticipation> participations = drEventParticipationRepository.findAllWithUserByEventId(eventId);
 
         Map<String, Object> measured = measure(event, event.getEventEndDateTime());
+
+        // 계측값이 다 들어온 뒤에 정산한다. 정산은 한 번뿐이라, 서버가 꺼져 있었거나 계측 API 가 늦어
+        // 값이 빠진 채로 계산하면 감축량이 적게 확정된다. 덜 들어왔으면 다음 실행으로 미룬다.
+        long measuredMinutes = ((Number) measured.get("minutes")).longValue();
+        long expectedMinutes = countCblMinutes(eventId);
+        if (measuredMinutes < expectedMinutes) {
+            long waitedMinutes = Duration.between(event.getEventEndDateTime(), LocalDateTime.now()).toMinutes();
+            if (waitedMinutes < settleMaxWaitMinutes) {
+                if (waitedMinutes % 10 == 2) {
+                    log.warn("[event] {}차 정산 대기: 계측값 {}/{}분 (종료 후 {}분 경과)", eventId, measuredMinutes, expectedMinutes, waitedMinutes);
+                }
+                return false;
+            }
+            log.warn("[event] {}차 계측값이 {}/{}분만 들어온 채로 정산합니다 (종료 후 {}분 경과)", eventId, measuredMinutes, expectedMinutes, waitedMinutes);
+        }
         double rawKwh = ((Number) measured.get("kwh")).doubleValue();
         Double cblKw = measured.get("cbl") == null ? event.getCblKw()
                 : Double.valueOf(Math.round(((Number) measured.get("cbl")).doubleValue() * 10) / 10.0);
@@ -132,6 +152,13 @@ public class EventLifecycleService {
         log.info("[event] {}차 정산: 감축량 {} kWh × {}원 = {}원, 참여 {}세대, 세대당 {}원", eventId,
                 result.reductionKwh(), event.getUnitPrice(), result.settlementAmount(), participations.size(), result.perCredit());
         return true;
+    }
+
+    /** 기준부하가 있는 분 수 = 정산에 필요한 계측값의 분 수 */
+    private long countCblMinutes(Long eventId) {
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT count(DISTINCT \"timestamp\") FROM smd_cbl WHERE evt_id = ?", Long.class, eventId);
+        return count == null ? 0 : count;
     }
 
     private void saveCredit(DrEventParticipation participation, DrEvent event, String typeCode, int amount) {

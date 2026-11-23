@@ -15,6 +15,7 @@ import com.companywe.communitydr.api.error.exception.CommonException;
 import com.companywe.communitydr.api.error.exception.UserException;
 import com.companywe.communitydr.api.repository.CommonCodeRepository;
 import com.companywe.communitydr.api.repository.CreditHistoryRepository;
+import com.companywe.communitydr.api.repository.HouseholdRepository;
 import com.companywe.communitydr.api.repository.PermissionRepository;
 import com.companywe.communitydr.api.repository.SiteRepository;
 import com.companywe.communitydr.api.repository.TermsRepository;
@@ -25,6 +26,7 @@ import com.companywe.communitydr.api.util.MobileNumberCipher;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +51,7 @@ public class SignupService {
     private final CommonCodeRepository commonCodeRepository;
     private final CreditHistoryRepository creditHistoryRepository;
     private final HouseholdMatcher householdMatcher;
+    private final HouseholdRepository householdRepository;
     private final BCryptPasswordEncoder passwordEncoder;
 
     /** 회원가입 크레딧 (원). 0 이면 적립하지 않는다. */
@@ -143,8 +146,20 @@ public class SignupService {
         boolean alreadyGotSignupCredit = creditHistoryRepository.existsByTypeAndPerson(
                 CommCd.CrdtTyp.SIGNUP, candidate.getUserName(), candidate.getMobileNumber());
 
-        Users user = usersRepository.save(candidate);
-        household.join(user);
+        // 같은 아이디나 같은 세대로 거의 동시에 가입하면 위의 확인을 둘 다 통과할 수 있다.
+        // 저장할 때 한 번 더 걸러서 알맞은 오류로 돌려준다
+        Users user;
+        try {
+            user = usersRepository.saveAndFlush(candidate);
+        } catch (DataIntegrityViolationException e) {
+            // 아이디 중복일 때만 그렇게 안내한다. 다른 제약 위반(길이 초과 등)은 그대로 올린다
+            String cause = String.valueOf(e.getMostSpecificCause().getMessage());
+            if (cause.contains("user_id")) throw new UserException(ErrorCode.DUPLICATED_USER_ID);
+            throw e;
+        }
+        if (householdRepository.joinIfEmpty(household.getHouseholdId(), user, LocalDateTime.now(), user.getUserId()) != 1) {
+            throw new UserException(ErrorCode.ALREADY_JOINED_HOUSEHOLD);
+        }
 
         for (Terms terms : allTerms) {
             if (agreed.contains(terms.getTermsId())) {

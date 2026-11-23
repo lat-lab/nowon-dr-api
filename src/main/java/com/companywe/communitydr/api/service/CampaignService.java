@@ -16,6 +16,7 @@ import com.companywe.communitydr.api.repository.DrGuideRepository;
 import com.companywe.communitydr.api.repository.HouseholdRepository;
 import com.companywe.communitydr.api.util.AuthenticationUtil;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,12 +57,17 @@ public class CampaignService {
             throw new EventException(ErrorCode.ALREADY_PARTICIPATED);
         }
 
-        drEventParticipationRepository.save(DrEventParticipation.builder()
-                .event(event)
-                .user(household.getUser())
-                .household(household)
-                .participationDateTime(now)
-                .build());
+        try {
+            drEventParticipationRepository.saveAndFlush(DrEventParticipation.builder()
+                    .event(event)
+                    .user(household.getUser())
+                    .household(household)
+                    .participationDateTime(now)
+                    .build());
+        } catch (DataIntegrityViolationException e) {
+            // 참여하기를 거의 동시에 두 번 누른 경우: 먼저 들어온 요청이 이미 저장했다
+            throw new EventException(ErrorCode.ALREADY_PARTICIPATED);
+        }
     }
 
     /** 절전 실천 가이드 체크. 진행 중인 캠페인에 참여한 사람만 할 수 있다. 본인 확인용이며 정산에는 영향이 없다 */

@@ -18,7 +18,9 @@ import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 계측값 수집과 정제.
@@ -60,21 +62,50 @@ public class MeterCollectService {
                 ? to.minusMinutes(initialLookbackMinutes)
                 : last.toLocalDateTime().plusMinutes(1);
         if (from.isAfter(to)) return 0;
-        if (ChronoUnit.MINUTES.between(from, to) >= maxCatchupMinutes) {
-            to = from.plusMinutes(maxCatchupMinutes - 1L);
-        }
 
-        // 받아 올 구간의 달에 파티션이 있도록 보장한다
+        // 오래 밀렸으면 하루치씩 나눠 받는다. 잘라 낸 구간에 값이 하나도 없으면(계측기가 하루 넘게 꺼져 있던 경우)
+        // 다음 구간으로 넘어가 지금 시각까지 이어서 찾는다. 여기서 멈추면 같은 빈 구간만 계속 요청하게 된다.
+        while (true) {
+            boolean capped = ChronoUnit.MINUTES.between(from, to) >= maxCatchupMinutes;
+            LocalDateTime windowTo = capped ? from.plusMinutes(maxCatchupMinutes - 1L) : to;
+
+            // 받아 올 구간의 달에 파티션이 있도록 보장한다
+            for (LocalDateTime month = from.withDayOfMonth(1); !month.isAfter(windowTo); month = month.plusMonths(1)) {
+                partitionService.ensureMonthPartitions(month.toLocalDate());
+            }
+
+            List<RawReading> readings = meterClient.fetch(device, from, windowTo);
+            if (!readings.isEmpty()) {
+                saveRaw(device, readings);
+                refine(device, readings);
+                return readings.size();
+            }
+            if (!capped) return 0;
+            from = windowTo.plusMinutes(1);
+        }
+    }
+
+    /**
+     * 보충 수집: 1분값이 빠져 있는 구간(from ~ to, 둘 다 포함)을 다시 요청해 채운다.
+     * 원본이 이미 있는 시각은 원본을 다시 넣지 않는다(값을 꺼내지 못해 1분값만 비어 있던 경우).
+     * @return 채운 1분값 건수
+     */
+    @Transactional
+    public int collectRange(MeterDevice device, LocalDateTime from, LocalDateTime to) {
         for (LocalDateTime month = from.withDayOfMonth(1); !month.isAfter(to); month = month.plusMonths(1)) {
             partitionService.ensureMonthPartitions(month.toLocalDate());
         }
-
         List<RawReading> readings = meterClient.fetch(device, from, to);
         if (readings.isEmpty()) return 0;
 
-        saveRaw(device, readings);
-        refine(device, readings);
-        return readings.size();
+        Set<Timestamp> existing = new HashSet<>(jdbcTemplate.queryForList(
+                "SELECT \"timestamp\" FROM raw_hst WHERE dvc_id = ? AND \"timestamp\" >= ? AND \"timestamp\" <= ?",
+                Timestamp.class, device.deviceId(), Timestamp.valueOf(from), Timestamp.valueOf(to)));
+        List<RawReading> fresh = readings.stream()
+                .filter(reading -> !existing.contains(Timestamp.valueOf(reading.timestamp())))
+                .toList();
+        if (!fresh.isEmpty()) saveRaw(device, fresh);
+        return refine(device, readings);
     }
 
     private void saveRaw(MeterDevice device, List<RawReading> readings) {
@@ -88,8 +119,8 @@ public class MeterCollectService {
                         "VALUES (?, ?, ?, ?, ?::json, now())", rows);
     }
 
-    /** 정제: 원본에서 꺼낸 값을 종류별 테이블에 넣는다. 꺼낼 값이 없는 건은 건너뛴다 */
-    private void refine(MeterDevice device, List<RawReading> readings) {
+    /** 정제: 원본에서 꺼낸 값을 종류별 테이블에 넣는다. 꺼낼 값이 없는 건은 건너뛴다. @return 넣은 건수 */
+    private int refine(MeterDevice device, List<RawReading> readings) {
         boolean isMeter = CommCd.DvcTyp.METER.equals(device.deviceTypeCode());
         List<Object[]> rows = new ArrayList<>();
         for (RawReading reading : readings) {
@@ -103,7 +134,7 @@ public class MeterCollectService {
                 rows.add(new Object[]{device.siteUuid(), device.deviceTypeCode(), ts, parsed.availKw(), parsed.availKwh()});
             }
         }
-        if (rows.isEmpty()) return;
+        if (rows.isEmpty()) return 0;
 
         if (isMeter) {
             jdbcTemplate.batchUpdate(
@@ -116,6 +147,7 @@ public class MeterCollectService {
                             "ON CONFLICT (site_uuid, rsrc_typ_cd, stat_dtm) DO UPDATE SET avail_kw = EXCLUDED.avail_kw, avail_kwh = EXCLUDED.avail_kwh",
                     rows);
         }
+        return rows.size();
     }
 
     private String toJson(RawReading reading) {
