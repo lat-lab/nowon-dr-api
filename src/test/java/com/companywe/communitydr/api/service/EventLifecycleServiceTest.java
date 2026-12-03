@@ -1,98 +1,175 @@
 package com.companywe.communitydr.api.service;
 
 import com.companywe.communitydr.api.domain.DrEvent;
+import com.companywe.communitydr.api.domain.DrEventParticipation;
 import com.companywe.communitydr.api.domain.Site;
-import com.companywe.communitydr.api.repository.CreditHistoryRepository;
+import com.companywe.communitydr.api.domain.Users;
+import com.companywe.communitydr.api.repository.AlarmHistoryRepository;
 import com.companywe.communitydr.api.repository.DrEventParticipationRepository;
 import com.companywe.communitydr.api.repository.DrEventRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** 정산은 캠페인 구간의 계측값이 다 들어온 뒤에 한다 (정산은 한 번뿐이라 값이 빠지면 적게 확정된다) */
 class EventLifecycleServiceTest {
-    private static final long EVENT_ID = 6L;
+    private static final long EVENT_ID = 7L;
+    private static final UUID SITE = UUID.randomUUID();
+    private static final LocalDateTime START = LocalDateTime.of(2026, 12, 2, 13, 0);
+    private static final LocalDateTime END = START.plusHours(1);
 
     private final DrEventRepository drEventRepository = mock(DrEventRepository.class);
-    private final DrEventParticipationRepository drEventParticipationRepository = mock(DrEventParticipationRepository.class);
-    private final CreditHistoryRepository creditHistoryRepository = mock(CreditHistoryRepository.class);
     private final AlarmService alarmService = mock(AlarmService.class);
-    private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
-    private EventLifecycleService service;
+    private final AlarmHistoryRepository alarmHistoryRepository = mock(AlarmHistoryRepository.class);
+    private final DrEventParticipationRepository participationRepository = mock(DrEventParticipationRepository.class);
+    private final DemandService demandService = mock(DemandService.class);
+    private final EventLifecycleService service = new EventLifecycleService(
+            drEventRepository, participationRepository, alarmHistoryRepository, alarmService, demandService);
+    private final DrEvent event = mock(DrEvent.class);
 
     @BeforeEach
     void setUp() {
-        service = new EventLifecycleService(drEventRepository, drEventParticipationRepository, creditHistoryRepository,
-                alarmService, jdbcTemplate);
-        ReflectionTestUtils.setField(service, "settleDelaySeconds", 90);
-        ReflectionTestUtils.setField(service, "settleMaxWaitMinutes", 1440);
-        ReflectionTestUtils.setField(service, "firstCredit", 1000);
-        ReflectionTestUtils.setField(service, "streakCredit", 1000);
-        when(drEventParticipationRepository.findAllWithUserByEventId(EVENT_ID)).thenReturn(List.of());
-    }
-
-    /** 30분짜리 캠페인이 endedMinutesAgo 분 전에 끝났고, 계측값은 measuredMinutes 분만 들어와 있다 */
-    private void given(long endedMinutesAgo, long measuredMinutes) {
-        LocalDateTime end = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES).minusMinutes(endedMinutesAgo);
+        when(event.getEventStartDateTime()).thenReturn(START);
+        when(event.getEventEndDateTime()).thenReturn(END);
+        when(event.getTargetReductionKw()).thenReturn(0.3);
+        when(event.durationMinutes()).thenReturn(60L);
         Site site = mock(Site.class);
-        when(site.getSiteUuid()).thenReturn(UUID.fromString("0c2a6b1e-5d47-4f3a-9b1c-6e8d2f4a7c10"));
-        DrEvent event = mock(DrEvent.class);
-        when(event.getEventId()).thenReturn(EVENT_ID);
+        when(site.getSiteUuid()).thenReturn(SITE);
         when(event.getSite()).thenReturn(site);
-        when(event.getEventStartDateTime()).thenReturn(end.minusMinutes(30));
-        when(event.getEventEndDateTime()).thenReturn(end);
-        when(event.getUnitPrice()).thenReturn(500);
-        when(event.durationHours()).thenReturn(0.5);
         when(drEventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event));
-        // 감축량 조회: 들어온 분 수만큼만 더해진다
-        when(jdbcTemplate.queryForMap(anyString(), any(), any(), any(), any(), any(), any()))
-                .thenReturn(Map.of("kwh", measuredMinutes * 10 / 60.0, "cbl", 70.0, "minutes", measuredMinutes));
-        // 기준부하가 있는 분 수 = 30
-        when(jdbcTemplate.queryForObject(anyString(), eq(Long.class), eq(EVENT_ID))).thenReturn(30L);
-        when(drEventRepository.recordSettlement(eq(EVENT_ID), any(), any(), any(), any(), anyInt(), any())).thenReturn(1);
+        when(drEventRepository.findByIdForUpdate(EVENT_ID)).thenReturn(Optional.of(event));
+        when(drEventRepository.changeStatus(EVENT_ID, "PLANNED", "RUNNING")).thenReturn(1);
+        when(drEventRepository.changeStatus(EVENT_ID, "RUNNING", "ENDED")).thenReturn(1);
     }
 
     @Test
-    void 계측값이_다_들어왔으면_정산한다() {
-        given(2, 30);
-
-        assertTrue(service.settle(EVENT_ID));
-        verify(drEventRepository).recordSettlement(eq(EVENT_ID), any(), any(), eq(5.0), eq(2500), eq(0), any());
+    void 시작_시각이_되면_진행으로_바꾸고_시작_알림을_보낸다() {
+        assertTrue(service.start(EVENT_ID, START.plusSeconds(2)));
+        verify(alarmService).send(event, "START");
     }
 
     @Test
-    void 계측값이_덜_들어왔으면_정산하지_않고_다음_실행으로_미룬다() {
-        // 서버가 캠페인 도중 꺼졌다 켜진 직후: 30분 중 20분만 들어와 있다
-        given(10, 20);
-
-        assertFalse(service.settle(EVENT_ID));
-        verify(drEventRepository, never()).recordSettlement(any(), any(), any(), any(), any(), any(), any());
+    void 늦게_시작해도_아직_진행_중이면_시작_알림을_보낸다() {
+        assertTrue(service.start(EVENT_ID, END.minusMinutes(1)));
+        verify(alarmService).send(event, "START");
     }
 
     @Test
-    void 기다릴_만큼_기다려도_들어오지_않으면_있는_값으로_정산한다() {
-        given(1441, 20);
+    void 종료_시각까지_지난_캠페인은_시작_알림_없이_상태만_넘기고_종료_알림만_보낸다() {
+        // 서버가 캠페인 시간 내내 멈춰 있다가 켜졌다. 같은 실행에서 시작과 종료가 차례로 처리된다
+        LocalDateTime now = END.plusMinutes(30);
 
-        assertTrue(service.settle(EVENT_ID));
-        verify(drEventRepository).recordSettlement(eq(EVENT_ID), any(), any(), eq(3.3), eq(1650), eq(0), any());
+        assertTrue(service.start(EVENT_ID, now));
+        verify(alarmService, never()).send(any(), any());
+
+        assertTrue(service.end(EVENT_ID));
+        when(event.getEventStatusCode()).thenReturn("ENDED");
+        assertTrue(service.notifyEnded(EVENT_ID, now));
+        verify(alarmService).send(eq(event), eq("END"), isNull(), any());
+        verify(alarmService, never()).send(event, "START");
+    }
+
+    @Test
+    void 다른_실행이_이미_시작시킨_캠페인은_다시_알리지_않는다() {
+        when(drEventRepository.changeStatus(EVENT_ID, "PLANNED", "RUNNING")).thenReturn(0);
+
+        assertFalse(service.start(EVENT_ID, START.plusSeconds(2)));
+        verifyNoInteractions(alarmService);
+    }
+
+    private SettlementCalculator.Result sentResult(String type) {
+        ArgumentCaptor<SettlementCalculator.Result> result = ArgumentCaptor.forClass(SettlementCalculator.Result.class);
+        verify(alarmService).send(eq(event), eq(type), any(), result.capture());
+        return result.getValue();
+    }
+
+    @Test
+    void 종료_알림은_마지막_계측값까지_들어온_뒤_감축_결과를_넣어_보낸다() {
+        when(event.getEventStatusCode()).thenReturn("ENDED");
+        when(demandService.count1minSamples(SITE, START.minusHours(1), START)).thenReturn(60);
+        when(demandService.count1minSamples(SITE, START, END)).thenReturn(55);
+        when(demandService.average5minKw(SITE, START.minusHours(1), START)).thenReturn(3.0);
+        when(demandService.average5minKw(SITE, START, END)).thenReturn(2.6);
+
+        assertFalse(service.notifyEnded(EVENT_ID, END.plusSeconds(2)));
+        verifyNoInteractions(alarmService);
+
+        when(demandService.count1minSamples(SITE, START, END)).thenReturn(60);
+        assertTrue(service.notifyEnded(EVENT_ID, END.plusMinutes(5)));
+        assertEquals(Boolean.TRUE, sentResult("END").goalAchieved());
+    }
+
+    @Test
+    void 십분이_지나도_계측값이_모자라면_결과_없이_종료_알림을_보낸다() {
+        when(event.getEventStatusCode()).thenReturn("ENDED");
+        when(demandService.count1minSamples(SITE, START.minusHours(1), START)).thenReturn(60);
+        when(demandService.count1minSamples(SITE, START, END)).thenReturn(30);
+        when(demandService.average5minKw(any(), any(), any())).thenReturn(3.0);
+
+        assertTrue(service.notifyEnded(EVENT_ID, END.plusMinutes(10)));
+        assertFalse(sentResult("END").measured());
+    }
+
+    @Test
+    void 종료_알림은_한_번만_보낸다() {
+        when(event.getEventStatusCode()).thenReturn("ENDED");
+        when(alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(EVENT_ID, "END")).thenReturn(true);
+
+        assertFalse(service.notifyEnded(EVENT_ID, END.plusMinutes(30)));
+        verifyNoInteractions(alarmService);
+    }
+
+    private UUID participant() {
+        UUID userUuid = UUID.randomUUID();
+        Users user = mock(Users.class);
+        when(user.getUserUuid()).thenReturn(userUuid);
+        DrEventParticipation participation = mock(DrEventParticipation.class);
+        when(participation.getUser()).thenReturn(user);
+        when(participationRepository.findAllWithUserByEventId(EVENT_ID)).thenReturn(List.of(participation));
+        return userUuid;
+    }
+
+    @Test
+    void 감축량이_목표에_못_미치면_참여한_사람에게_독려_알림을_보낸다() {
+        UUID userUuid = participant();
+        when(event.getEventStatusCode()).thenReturn("RUNNING");
+        when(event.getBaselineKw()).thenReturn(3.0);
+        when(demandService.average5minKw(any(), any(), any())).thenReturn(2.9);
+
+        assertTrue(service.urge(EVENT_ID, START.plusMinutes(30)));
+        verify(alarmService).send(eq(event), eq("URGE"), eq(List.of(userUuid)), any());
+    }
+
+    @Test
+    void 목표를_채웠거나_감축량을_모르거나_이미_보냈으면_독려하지_않는다() {
+        participant();
+        when(event.getEventStatusCode()).thenReturn("RUNNING");
+        when(event.getBaselineKw()).thenReturn(3.0);
+        when(demandService.average5minKw(any(), any(), any())).thenReturn(2.7);
+        assertFalse(service.urge(EVENT_ID, START.plusMinutes(30)));
+
+        when(demandService.average5minKw(any(), any(), any())).thenReturn(null);
+        assertFalse(service.urge(EVENT_ID, START.plusMinutes(30)));
+
+        when(demandService.average5minKw(any(), any(), any())).thenReturn(2.9);
+        when(alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(EVENT_ID, "URGE")).thenReturn(true);
+        assertFalse(service.urge(EVENT_ID, START.plusMinutes(30)));
+        verifyNoInteractions(alarmService);
     }
 }

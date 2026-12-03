@@ -11,7 +11,6 @@ import java.util.List;
 public final class AdminEventDto {
     private AdminEventDto() {}
 
-    /** 예정·진행 이벤트와 이벤트 이력(종료·취소) */
     @Getter
     @AllArgsConstructor
     public static class ListDto {
@@ -23,10 +22,9 @@ public final class AdminEventDto {
     @Getter
     @AllArgsConstructor
     public static class OptionsDto {
-        /** 다음에 붙을 이벤트 차수 */
         private Long nextEventNo;
         private List<SiteDto> sites;
-        /** 알림 대상: 알림을 켠 가입 세대 수 */
+        /** 알림을 켠 승인된 주민 수 (세대 수가 아니다) */
         private Integer alarmTargetCount;
     }
 
@@ -37,15 +35,12 @@ public final class AdminEventDto {
         private String siteName;
     }
 
-    /** 이벤트별 참여자 리스트 */
     @Getter
     @Builder
     @AllArgsConstructor
     public static class ParticipantsDto {
         private EventResponseDto event;
-        /** 참여 가능 세대 수 (전체 세대 수) */
         private Integer householdCount;
-        /** 절전 실천 가이드 항목 수 */
         private Integer guideCount;
         private List<ParticipantDto> result;
         private Integer total;
@@ -55,15 +50,14 @@ public final class AdminEventDto {
     @Builder
     @AllArgsConstructor
     public static class ParticipantDto {
-        private String householdName;
+        private String userName;
         private String dong;
         private String ho;
         private LocalDateTime participatedAt;
-        /** 실천 확인 (체크한 항목 수) */
         private Integer checkedCount;
-        /** 총 참여 횟수: 종료된 이벤트에 참여한 횟수 */
+        /** 그 세대가 종료된 이벤트에 참여한 횟수 */
         private Integer totalParticipationCount;
-        /** 참여율(%) = 총 참여 횟수 ÷ 종료된 이벤트 수 */
+        /** % = 총 참여 횟수 ÷ 종료된 이벤트 수 */
         private Integer participationRate;
     }
 }

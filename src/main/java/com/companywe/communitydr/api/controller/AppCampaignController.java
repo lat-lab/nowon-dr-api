@@ -19,14 +19,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AppCampaignController {
     private final CampaignService campaignService;
 
-    /** 절전 캠페인 참여하기 */
     @PostMapping("/{eventId}/participation")
     public ResponseEntity participate(@PathVariable Long eventId) {
         campaignService.participate(eventId);
         return ResponseUtil.SUCCESS();
     }
 
-    /** 절전 실천 가이드 체크 / 해제 */
     @PutMapping("/{eventId}/guides/{guideId}")
     public ResponseEntity checkGuide(@PathVariable Long eventId, @PathVariable Long guideId,
                                      @RequestBody(required = false) GuideCheckRequestDto request) {

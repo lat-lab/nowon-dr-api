@@ -8,16 +8,17 @@ import com.companywe.communitydr.api.dto.EventDispatchRequestDto;
 import com.companywe.communitydr.api.dto.EventResponseDto;
 import com.companywe.communitydr.api.error.ErrorCode;
 import com.companywe.communitydr.api.error.exception.EventException;
+import com.companywe.communitydr.api.repository.AlarmHistoryRepository;
 import com.companywe.communitydr.api.repository.DrEventParticipationRepository;
 import com.companywe.communitydr.api.repository.DrEventRepository;
-import com.companywe.communitydr.api.repository.UsersSiteGroupRepository;
-import com.companywe.communitydr.api.util.AuthenticationUtil;
+import com.companywe.communitydr.api.repository.HolidayRepository;
+import com.companywe.communitydr.api.repository.SiteDrConfigRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -31,58 +32,50 @@ import java.util.List;
 public class EventService {
     private final DrEventRepository drEventRepository;
     private final DrEventParticipationRepository drEventParticipationRepository;
-    private final UsersSiteGroupRepository usersSiteGroupRepository;
-    private final CblService cblService;
+    private final AlarmHistoryRepository alarmHistoryRepository;
+    private final HolidayRepository holidayRepository;
+    private final SiteDrConfigRepository siteDrConfigRepository;
+    private final OperatorSiteService operatorSiteService;
     private final AlarmService alarmService;
-    private final JdbcTemplate jdbcTemplate;
+    private final EventLifecycleService eventLifecycleService;
     private final CommonCodeService commonCodeService;
 
-    /**
-     * 수동 발령.
-     * 1) 입력 확인 (15분 단위, 같은 날, 평일, 지금 이후, 다른 캠페인과 겹치지 않음)
-     * 2) 기준부하를 만들 유사일을 고른다. 참고할 날이 하루도 없으면 발령하지 않는다
-     * 3) "예정" 상태로 만들고(이벤트 차수는 evt_id 가 자동으로 붙는다) 기준부하를 저장한다
-     * 4) 가입 세대에 예정 알람을 보내고 이력을 남긴다
-     */
+    /** 수동 발령: "예정" 상태로 만든다. 예정 알림 시각(시작 1시간 전)이 이미 지났으면 여기서 바로 보낸다 */
     @Transactional
     public EventResponseDto dispatch(EventDispatchRequestDto request) {
         LocalDateTime start = request.getStartDateTime();
         LocalDateTime end = request.getEndDateTime();
-        if (start == null || end == null || request.getTargetReductionKw() == null || request.getUnitPrice() == null
-                || request.getTargetReductionKw() <= 0 || request.getUnitPrice() <= 0) {
+        if (start == null || end == null || request.getTargetReductionKw() == null || request.getTargetReductionKw() <= 0) {
             throw new EventException(ErrorCode.INVALID_PARAMETER);
         }
         validateTime(start, end, LocalDateTime.now());
-        if (!cblService.isDispatchableDay(start.toLocalDate())) {
+        if (!isDispatchableDay(start.toLocalDate())) {
             throw new EventException(ErrorCode.EVENT_NOT_WEEKDAY);
         }
 
         Site site = resolveSite(request.getSiteUuid());
+        // 겹침 확인부터 저장까지 건물 설정 줄을 잠근다. 동시에 들어온 발령은 앞의 것이 끝난 뒤 겹침 확인을 한다
+        siteDrConfigRepository.findByIdForUpdate(site.getSiteUuid());
         if (drEventRepository.existsOverlapped(site.getSiteUuid(), start, end)) {
             throw new EventException(ErrorCode.EVENT_OVERLAPPED);
         }
-
-        // 이벤트를 저장하기 전에 기준부하를 만들 수 있는지 먼저 확인한다.
-        // (저장한 뒤에 실패하면 이벤트 번호가 하나 건너뛰어 차수가 비게 된다)
-        List<LocalDate> similarDays = cblService.findSimilarDays(site.getSiteUuid(), start, end);
 
         DrEvent event = drEventRepository.save(DrEvent.builder()
                 .site(site)
                 .eventStartDateTime(start)
                 .eventEndDateTime(end)
                 .targetReductionKw(request.getTargetReductionKw())
-                .unitPrice(request.getUnitPrice())
                 .eventStatusCode(CommCd.EvtStat.PLANNED)
                 .build());
+        if (!event.getNotifyDateTime().isAfter(LocalDateTime.now())) {
+            eventLifecycleService.notifyPlanned(event.getEventId());
+        }
 
-        event.updateCblKw(cblService.store(event, similarDays));
-        alarmService.send(event, CommCd.AlarmTyp.PLANNED);
-        log.info("[event] {}차 발령: {} ~ {}, 목표 {} kW, 단가 {}원", event.getEventId(), start, end,
-                request.getTargetReductionKw(), request.getUnitPrice());
-        return EventResponseDto.of(event, 0, commonCodeService.names("EVT_STAT"));
+        log.info("[event] {}차 발령: {} ~ {}, 목표 {} kW, 예정 알림 {}", event.getEventId(), start, end,
+                request.getTargetReductionKw(), event.getNotifyDateTime());
+        return EventResponseDto.of(event, 0, commonCodeService.names(CommCd.Typ.EVENT_STATUS));
     }
 
-    /** 15분 단위, 같은 날, 최소 15분, 지금 이후 */
     static void validateTime(LocalDateTime start, LocalDateTime end, LocalDateTime now) {
         boolean onQuarter = start.getMinute() % 15 == 0 && end.getMinute() % 15 == 0
                 && start.getSecond() == 0 && end.getSecond() == 0 && start.getNano() == 0 && end.getNano() == 0;
@@ -93,7 +86,13 @@ public class EventService {
         }
     }
 
-    /** 발령 취소: 시작 전(예정)까지만 가능. 취소 사유를 기록하고 취소 알람을 보낸다 */
+    private boolean isDispatchableDay(LocalDate date) {
+        DayOfWeek day = date.getDayOfWeek();
+        boolean weekday = day != DayOfWeek.SATURDAY && day != DayOfWeek.SUNDAY;
+        return weekday && holidayRepository.findAllByDateBetween(date, date).isEmpty();
+    }
+
+    /** 발령 취소: 시작 전(예정)까지만 가능. 취소 알림은 예정 알림이 이미 나간 캠페인에만 보낸다 */
     @Transactional
     public EventResponseDto cancel(Long eventId, EventCancelRequestDto request) {
         DrEvent event = getMyEvent(eventId);
@@ -109,39 +108,36 @@ public class EventService {
         }
         event = drEventRepository.findById(eventId).orElseThrow(() -> new EventException(ErrorCode.NOT_FOUND_EVENT));
         event.cancel(reason);
-        jdbcTemplate.update("DELETE FROM smd_cbl WHERE evt_id = ?", eventId);
-        alarmService.send(event, CommCd.AlarmTyp.CANCEL);
+        if (alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(eventId, CommCd.AlarmTyp.PLANNED)) {
+            alarmService.send(event, CommCd.AlarmTyp.CANCEL);
+        }
         log.info("[event] {}차 발령 취소: {}", eventId, reason);
         return EventResponseDto.of(event, (int) drEventParticipationRepository.countByEvent_EventId(eventId),
-                commonCodeService.names("EVT_STAT"));
+                commonCodeService.names(CommCd.Typ.EVENT_STATUS));
     }
 
     public EventResponseDto get(Long eventId) {
         DrEvent event = getMyEvent(eventId);
         return EventResponseDto.of(event, (int) drEventParticipationRepository.countByEvent_EventId(eventId),
-                commonCodeService.names("EVT_STAT"));
+                commonCodeService.names(CommCd.Typ.EVENT_STATUS));
     }
 
     private DrEvent getMyEvent(Long eventId) {
         DrEvent event = drEventRepository.findById(eventId)
                 .orElseThrow(() -> new EventException(ErrorCode.NOT_FOUND_EVENT));
-        boolean mine = mySites().stream().anyMatch(site -> site.getSiteUuid().equals(event.getSite().getSiteUuid()));
+        boolean mine = operatorSiteService.getSites().stream()
+                .anyMatch(site -> site.getSiteUuid().equals(event.getSite().getSiteUuid()));
         if (!mine) throw new EventException(ErrorCode.NOT_FOUND_EVENT);
         return event;
     }
 
-    /** 이벤트 건물: 운영자가 담당하는 건물 중에서만 고를 수 있다 */
     private Site resolveSite(String siteUuid) {
-        List<Site> sites = mySites();
+        List<Site> sites = operatorSiteService.getSites();
         if (sites.isEmpty()) throw new EventException(ErrorCode.NOT_FOUND_SITE);
         if (siteUuid == null || siteUuid.isBlank()) return sites.get(0);
         return sites.stream()
                 .filter(site -> site.getSiteUuid().toString().equals(siteUuid))
                 .findFirst()
                 .orElseThrow(() -> new EventException(ErrorCode.NOT_FOUND_SITE));
-    }
-
-    private List<Site> mySites() {
-        return usersSiteGroupRepository.findSitesByUserUuid(AuthenticationUtil.getUserUuid());
     }
 }

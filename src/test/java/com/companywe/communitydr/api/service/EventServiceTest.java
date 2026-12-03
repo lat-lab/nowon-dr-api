@@ -8,7 +8,6 @@ import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 수동 발령의 시각 규칙: 15분 단위, 같은 날, 최소 15분, 지금 이후 */
 class EventServiceTest {
     private final LocalDateTime now = LocalDateTime.of(2026, 11, 19, 10, 0);
 
@@ -24,7 +23,7 @@ class EventServiceTest {
     @Test
     void 십오분_단위의_지금_이후_시각이면_통과한다() {
         assertDoesNotThrow(() -> EventService.validateTime(t(13, 0), t(13, 30), now));
-        assertDoesNotThrow(() -> EventService.validateTime(t(13, 15), t(13, 30), now)); // 최소 15분
+        assertDoesNotThrow(() -> EventService.validateTime(t(13, 15), t(13, 30), now));
         assertDoesNotThrow(() -> EventService.validateTime(t(13, 0), t(13, 45), now));
     }
 

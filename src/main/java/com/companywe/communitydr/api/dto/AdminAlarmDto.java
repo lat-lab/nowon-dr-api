@@ -17,17 +17,13 @@ public final class AdminAlarmDto {
     public static class ItemDto {
         private Long alarmId;
         private LocalDateTime sendDateTime;
-        /** 이벤트 차수와 이벤트 일시 */
         private Long eventId;
         private LocalDateTime eventStartDateTime;
         private LocalDateTime eventEndDateTime;
-        /** PLANNED 이벤트 예정 / START 이벤트 시작 / END 이벤트 종료 / CANCEL 이벤트 취소 */
         private String alarmTypeCode;
         private String alarmTypeName;
-        /** KAKAO 카카오톡 / SMS 문자 */
         private String channelCode;
         private String channelName;
-        /** 수신 대상 세대 수, 성공·실패 건수 */
         private Integer targetCount;
         private Integer successCount;
         private Integer failCount;
@@ -39,7 +35,6 @@ public final class AdminAlarmDto {
         }
     }
 
-    /** 조회 조건에 쓰는 선택 항목 */
     @Getter
     @AllArgsConstructor
     public static class OptionsDto {

@@ -1,17 +1,16 @@
 package com.companywe.communitydr.api.domain;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import org.hibernate.annotations.ColumnDefault;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.util.UUID;
 
-/** 알람 수신자별 결과 */
 @Entity
 @Getter
-@Table(name = "alarm_hst_dtl")
+@Table(name = "dr_alarm_target")
 @IdClass(AlarmHistoryDetailPK.class)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class AlarmHistoryDetail {
@@ -21,14 +20,13 @@ public class AlarmHistoryDetail {
     private Long alarmId;
 
     @Id
-    @Column(name = "user_uuid", columnDefinition = "VARCHAR(36)")
-    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "user_id")
     private UUID userUuid;
 
-    @Column(name = "send_rslt_cd", length = 20)
+    @Column(name = "result", length = 20)
     private String sendResultCode;
 
-    @Column(name = "resend_cnt", nullable = false)
+    @Column(name = "resend_count", nullable = false)
     @ColumnDefault("0")
     private Integer resendCount;
 

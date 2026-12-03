@@ -5,17 +5,16 @@ import com.companywe.communitydr.api.domain.DrEvent;
 import com.companywe.communitydr.api.domain.DrEventParticipation;
 import com.companywe.communitydr.api.domain.DrEventParticipationGuide;
 import com.companywe.communitydr.api.domain.DrGuide;
+import com.companywe.communitydr.api.domain.Users;
 import com.companywe.communitydr.api.dto.CampaignStatusDto;
 import com.companywe.communitydr.api.repository.DrEventParticipationGuideRepository;
 import com.companywe.communitydr.api.repository.DrEventParticipationRepository;
 import com.companywe.communitydr.api.repository.DrEventRepository;
 import com.companywe.communitydr.api.repository.DrGuideRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -25,10 +24,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-/**
- * 메인 화면의 절전 캠페인 상태 (없음 / 예정 / 진행중).
- * 진행 중인 캠페인이 있으면 그것을, 없으면 가장 가까운 예정 캠페인을 보여 준다.
- */
+/** 메인 화면의 절전 캠페인 상태. 진행 중인 캠페인이 있으면 그것을, 없으면 가장 가까운 예정 캠페인을 보여 준다 */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -37,13 +33,11 @@ public class CampaignStatusService {
     private final DrEventParticipationRepository drEventParticipationRepository;
     private final DrEventParticipationGuideRepository drEventParticipationGuideRepository;
     private final DrGuideRepository drGuideRepository;
-    private final EventLifecycleService eventLifecycleService;
-    private final JdbcTemplate jdbcTemplate;
+    private final DemandService demandService;
+    private final SettlementService settlementService;
 
-    /**
-     * @param memberUuid 참여자면 본인 uuid (참여 여부와 실천 체크를 채운다). 운영자면 null (참여 세대 리스트를 채운다)
-     */
-    public CampaignStatusDto getStatus(UUID siteUuid, UUID memberUuid, LocalDateTime now) {
+    /** member 는 참여자면 본인 계정(우리 세대의 참여 여부와 실천 체크를 채운다), 운영자면 null(참여 세대 목록을 채운다) */
+    public CampaignStatusDto getStatus(UUID siteUuid, Users member, LocalDateTime now) {
         List<DrEvent> events = drEventRepository.findAllBySite_SiteUuidAndEventStatusCodeInOrderByEventStartDateTimeAsc(
                 siteUuid, List.of(CommCd.EvtStat.PLANNED, CommCd.EvtStat.RUNNING));
         DrEvent event = events.stream()
@@ -57,7 +51,7 @@ public class CampaignStatusService {
         boolean running = CommCd.EvtStat.RUNNING.equals(event.getEventStatusCode());
         LocalDateTime start = event.getEventStartDateTime();
         LocalDateTime end = event.getEventEndDateTime();
-        Double cbl = event.getCblKw();
+        Double baseline = event.getBaselineKw();
         Double target = event.getTargetReductionKw();
         List<DrEventParticipation> participations = drEventParticipationRepository.findAllWithUserByEventId(event.getEventId());
 
@@ -66,12 +60,12 @@ public class CampaignStatusService {
                 .eventId(event.getEventId())
                 .startDateTime(start)
                 .endDateTime(end)
+                .joinOpenDateTime(event.getNotifyDateTime())
+                .joinCloseDateTime(event.getJoinCloseDateTime())
+                .joinable(event.isJoinableAt(now))
                 .targetReductionKw(target)
-                .unitPrice(event.getUnitPrice())
-                .expectedSettlementAmount(target == null ? null
-                        : SettlementCalculator.expectedAmount(target, event.durationHours(), event.getUnitPrice()))
-                .cblKw(cbl)
-                .targetDemandKw(cbl == null || target == null ? null : round1(cbl - target))
+                .baselineKw(baseline)
+                .targetDemandKw(baseline == null || target == null ? null : SettlementCalculator.round2(baseline - target))
                 .participantCount(participations.size());
 
         if (running) {
@@ -80,14 +74,16 @@ public class CampaignStatusService {
             builder.minutesToEnd(Math.max(0, (long) Math.ceil(Duration.between(now, end).toSeconds() / 60.0)))
                     .progressPercent((int) (elapsed * 100 / total));
 
-            // 감축현황: 지금 감축 중인 전력 = 가장 최근 1분의 (기준부하 − 실제), 감축량 = 시작부터 지금까지 합계
-            Map<String, Object> measured = eventLifecycleService.measure(event, now.isAfter(end) ? end : now);
+            // 감축현황: 지금 = 기준값 − 가장 최근 1분 값, 지금까지 = 기준값 − 시작부터의 5분 값 평균 (정산과 같은 계산)
+            UUID eventSiteUuid = event.getSite().getSiteUuid();
+            LocalDateTime until = now.isAfter(end) ? end : now;
+            Double latest = demandService.latest1minKw(eventSiteUuid, start, until);
             SettlementCalculator.Result result = SettlementCalculator.calculate(
-                    ((Number) measured.get("kwh")).doubleValue(), event.getUnitPrice(), participations.size());
-            builder.currentReductionKw(currentReductionKw(event, now))
-                    .reductionKwh(result.reductionKwh())
-                    .estimatedSettlementAmount(result.settlementAmount())
-                    .perHouseholdAmount(result.perCredit());
+                    baseline, demandService.average5minKw(eventSiteUuid, start, until), target);
+            builder.currentReductionKw(baseline == null || latest == null ? null
+                            : Math.max(0, SettlementCalculator.round2(baseline - latest)))
+                    .reductionKw(result.reductionKw())
+                    .goalReached(result.goalAchieved());
         } else {
             builder.minutesToStart(Math.max(0, (long) Math.ceil(Duration.between(now, start).toSeconds() / 60.0)))
                     .progressPercent(0);
@@ -96,15 +92,21 @@ public class CampaignStatusService {
         List<DrGuide> guides = drGuideRepository.findAllByUseFlagTrueOrderBySortIndexAsc();
         builder.guideCount(guides.size());
 
-        if (memberUuid != null) {
-            DrEventParticipation mine = participations.stream()
-                    .filter(p -> p.getUser().getUserUuid().equals(memberUuid))
+        if (member != null) {
+            UUID sectionUuid = member.getSection() == null ? null : member.getSection().getSectionUuid();
+            DrEventParticipation household = participations.stream()
+                    .filter(p -> p.getSection().getSectionUuid().equals(sectionUuid))
                     .findFirst().orElse(null);
-            Set<Long> checked = mine == null ? Set.of()
-                    : drEventParticipationGuideRepository.findAllByParticipationId(mine.getParticipationId()).stream()
+            boolean byMe = household != null && household.getUser().getUserUuid().equals(member.getUserUuid());
+            Set<Long> checked = household == null ? Set.of()
+                    : drEventParticipationGuideRepository.findAllByParticipationId(household.getParticipationId()).stream()
                     .map(DrEventParticipationGuide::getGuideId).collect(Collectors.toSet());
-            builder.participated(mine != null)
-                    .participatedAt(mine == null ? null : mine.getParticipationDateTime())
+            builder.participated(household != null)
+                    .participatedByMe(byMe)
+                    .participantName(household == null ? null : household.getUser().getUserName())
+                    .participatedAt(household == null ? null : household.getParticipationDateTime())
+                    .expectedCredit(household != null ? household.getEstimatedCredit()
+                            : member.getSection() == null ? null : settlementService.estimateParticipationCredit(event, member.getSection()))
                     .guides(guides.stream()
                             .map(g -> new CampaignStatusDto.GuideDto(g.getGuideId(), g.getGuideName(), g.getGuideDesc(),
                                     checked.contains(g.getGuideId())))
@@ -120,31 +122,13 @@ public class CampaignStatusService {
             }
             builder.participants(participations.stream()
                     .map(p -> new CampaignStatusDto.ParticipantDto(
-                            p.getHousehold() == null ? p.getUser().getUserName() : p.getHousehold().getHouseholdName(),
-                            p.getHousehold() == null ? null : p.getHousehold().getDong(),
-                            p.getHousehold() == null ? null : p.getHousehold().getHo(),
+                            p.getUser().getUserName(),
+                            p.getSection().getDong(),
+                            p.getSection().getHo(),
                             p.getParticipationDateTime(),
                             checkedCounts.getOrDefault(p.getParticipationId(), 0)))
                     .toList());
         }
         return builder.build();
-    }
-
-    /** 가장 최근에 잰 1분의 (기준부하 − 실제 수요전력). 값이 없으면 null */
-    private Double currentReductionKw(DrEvent event, LocalDateTime now) {
-        List<Double> rows = jdbcTemplate.query(
-                "SELECT c.v - a.v AS kw " +
-                        "  FROM (SELECT \"timestamp\" AS ts, sum(value) AS v FROM smd_cbl WHERE evt_id = ? GROUP BY 1) c " +
-                        "  JOIN (SELECT \"timestamp\" AS ts, sum(value) AS v FROM smd_data_1 " +
-                        "         WHERE site_uuid = ? AND \"timestamp\" >= ? AND \"timestamp\" <= ? GROUP BY 1) a USING (ts) " +
-                        " ORDER BY c.ts DESC LIMIT 1",
-                (rs, i) -> rs.getDouble("kw"),
-                event.getEventId(), event.getSite().getSiteUuid().toString(),
-                Timestamp.valueOf(event.getEventStartDateTime()), Timestamp.valueOf(now));
-        return rows.isEmpty() ? null : round1(rows.get(0));
-    }
-
-    private static double round1(double value) {
-        return Math.round(value * 10) / 10.0;
     }
 }

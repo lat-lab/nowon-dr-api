@@ -4,7 +4,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** 절전 실천 가이드 체크 요청 */
 @Getter
 @Setter
 @NoArgsConstructor

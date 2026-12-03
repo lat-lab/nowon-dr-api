@@ -1,5 +1,6 @@
 package com.companywe.communitydr.api.service;
 
+import com.companywe.communitydr.api.constant.CommCd;
 import com.companywe.communitydr.api.dto.AdminAlarmDto;
 import com.companywe.communitydr.api.dto.PagingResponseDto;
 import com.companywe.communitydr.api.repository.query.AdminAlarmQueryRepository;
@@ -25,8 +26,8 @@ public class AdminAlarmService {
     public PagingResponseDto<List<AdminAlarmDto.ItemDto>> getAlarms(LocalDate from, LocalDate to, String alarmTypeCode,
                                                                    String channelCode, Pagination pagination) {
         UUID siteUuid = operatorSiteService.getSite().getSiteUuid();
-        Map<String, String> typeNames = commonCodeService.names("ALARM_TYP");
-        Map<String, String> channelNames = commonCodeService.names("CHNL");
+        Map<String, String> typeNames = commonCodeService.names(CommCd.Typ.ALARM_TYPE);
+        Map<String, String> channelNames = commonCodeService.names(CommCd.Typ.CHANNEL);
         List<AdminAlarmDto.ItemDto> rows = adminAlarmQueryRepository.findAll(siteUuid, from, to, alarmTypeCode, channelCode,
                 pagination.getOffset(), pagination.getLimit());
         rows.forEach(row -> row.setNames(
@@ -36,7 +37,7 @@ public class AdminAlarmService {
     }
 
     public AdminAlarmDto.OptionsDto getOptions() {
-        return new AdminAlarmDto.OptionsDto(toCodes(commonCodeService.names("ALARM_TYP")), toCodes(commonCodeService.names("CHNL")));
+        return new AdminAlarmDto.OptionsDto(toCodes(commonCodeService.names(CommCd.Typ.ALARM_TYPE)), toCodes(commonCodeService.names(CommCd.Typ.CHANNEL)));
     }
 
     private static List<AdminAlarmDto.CodeDto> toCodes(Map<String, String> names) {

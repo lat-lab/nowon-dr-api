@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** 이벤트별 참여자 리스트의 참여율 = 총 참여 횟수 ÷ 종료된 이벤트 수 */
 class AdminEventQueryRepositoryTest {
 
     @Test

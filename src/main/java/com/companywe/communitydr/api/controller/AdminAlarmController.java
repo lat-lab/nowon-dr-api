@@ -20,7 +20,7 @@ import java.time.LocalDate;
 public class AdminAlarmController {
     private final AdminAlarmService adminAlarmService;
 
-    /** 발송 이력. from, to 는 발송일(YYYY-MM-DD), 비우면 전체 기간 */
+    /** from, to 는 발송일, 비우면 전체 기간 */
     @GetMapping
     public ResponseEntity getAlarms(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
@@ -31,7 +31,6 @@ public class AdminAlarmController {
         return ResponseUtil.SUCCESS(adminAlarmService.getAlarms(from, to, alarmTypeCode, channelCode, PageParam.of(page, limit)));
     }
 
-    /** 조회 조건의 선택 항목 (알람 유형, 발송 채널) */
     @GetMapping("/options")
     public ResponseEntity getOptions() {
         return ResponseUtil.SUCCESS(adminAlarmService.getOptions());

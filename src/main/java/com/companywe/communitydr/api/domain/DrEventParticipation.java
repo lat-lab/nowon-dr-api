@@ -1,45 +1,48 @@
 package com.companywe.communitydr.api.domain;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-/** 캠페인 참여 (참여하기를 누른 사람) */
+/** (캠페인, 세대)가 겹치지 않아 세대당 1명만 참여된다 */
 @Entity
 @Getter
-@Table(name = "dr_evt_prtcp")
+@Table(name = "dr_event_participant")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class DrEventParticipation {
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "prtcp_id")
+    @Column(name = "id")
     private Long participationId;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "evt_id", nullable = false)
+    @JoinColumn(name = "event_id", nullable = false)
     private DrEvent event;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_uuid", nullable = false)
-    private Users user;
+    @JoinColumn(name = "section_id", nullable = false)
+    private Section section;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "hshld_id")
-    private Household household;
+    @JoinColumn(name = "user_id", nullable = false)
+    private Users user;
 
-    @Column(name = "prtcp_dtm", nullable = false)
+    @Column(name = "joined_at", nullable = false)
     private LocalDateTime participationDateTime;
 
-    @Column(name = "est_crdt")
+    /** 참여할 때 보여 준 예상 크레딧 (원) */
+    @Column(name = "expected_credit")
     private Integer estimatedCredit;
 
     @Builder
-    public DrEventParticipation(DrEvent event, Users user, Household household, LocalDateTime participationDateTime) {
+    public DrEventParticipation(DrEvent event, Section section, Users user, LocalDateTime participationDateTime) {
         this.event = event;
+        this.section = section;
         this.user = user;
-        this.household = household;
         this.participationDateTime = participationDateTime;
     }
 

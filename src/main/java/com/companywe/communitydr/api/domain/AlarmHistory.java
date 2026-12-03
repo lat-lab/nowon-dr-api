@@ -1,45 +1,46 @@
 package com.companywe.communitydr.api.domain;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-/** 알람 발송 이력 */
 @Entity
 @Getter
-@Table(name = "alarm_hst")
+@Table(name = "dr_alarm")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class AlarmHistory {
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "alarm_id")
+    @Column(name = "id")
     private Long alarmId;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "evt_id")
+    @JoinColumn(name = "event_id")
     private DrEvent event;
 
-    @Column(name = "alarm_typ_cd", length = 20, nullable = false)
+    @Column(name = "type", length = 20, nullable = false)
     private String alarmTypeCode;
 
-    @Column(name = "chnl_cd", length = 20, nullable = false)
+    @Column(name = "channel", length = 20, nullable = false)
     private String channelCode;
 
-    @Column(name = "send_dtm", nullable = false)
+    @Column(name = "sent_at", nullable = false)
     private LocalDateTime sendDateTime;
 
-    @Column(name = "trgt_cnt")
+    @Column(name = "target_count")
     private Integer targetCount;
 
-    @Column(name = "succ_cnt")
+    @Column(name = "success_count")
     private Integer successCount;
 
-    @Column(name = "fail_cnt")
+    @Column(name = "fail_count")
     private Integer failCount;
 
-    @Column(name = "rmk", length = 200)
+    @Column(name = "remark", length = 200)
     private String remark;
 
     @Builder

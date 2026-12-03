@@ -14,39 +14,41 @@ import java.util.List;
 public class CampaignStatusDto {
     /** NONE 예정된 캠페인 없음 / PLANNED 예정 / RUNNING 진행중 */
     private String state;
-    /** 이벤트 차수 */
     private Long eventId;
     private LocalDateTime startDateTime;
     private LocalDateTime endDateTime;
-    /** 시작까지 남은 시간(예정), 종료까지 남은 시간(진행중) (분) */
+    /** 예정 알림 시각. 여기부터 참여 마감 전까지 참여할 수 있다 */
+    private LocalDateTime joinOpenDateTime;
+    private LocalDateTime joinCloseDateTime;
+    private Boolean joinable;
     private Long minutesToStart;
     private Long minutesToEnd;
-    /** 진행률 (%) */
     private Integer progressPercent;
 
     private Double targetReductionKw;
-    private Integer unitPrice;
-    /** 예정 정산금 (원) = 감축 목표량 × 캠페인 시간 × 단가 */
-    private Integer expectedSettlementAmount;
-    /** 기준부하 평균 (kW), 목표 수요전력 (kW) = 기준부하 − 감축 목표량 */
-    private Double cblKw;
+    /** 시작하고 몇 분 뒤에 채워진다. 목표 수요전력 = 기준값 − 목표 감축량 */
+    private Double baselineKw;
     private Double targetDemandKw;
 
     // ----- 진행중일 때 -----
-    /** 감축현황: 지금 감축 중인 전력 (kW), 지금까지의 감축량 (kWh) */
+    /** 기준값 − 가장 최근 1분 값 (0 미만은 0) */
     private Double currentReductionKw;
-    private Double reductionKwh;
-    /** 예상 정산 금액 (원) = 지금까지의 감축량 × 단가, 세대당 = ÷ 현재 참여자 수 */
-    private Integer estimatedSettlementAmount;
-    private Integer perHouseholdAmount;
+    /** 기준값 − 시작부터 지금까지의 5분 값 평균 (0 미만은 0). 정산과 같은 방식 */
+    private Double reductionKw;
+    private Boolean goalReached;
 
-    /** 참여자 수 (현재까지 참여하기를 누른 세대) */
+    /** 참여 세대 수 */
     private Integer participantCount;
 
     // ----- 참여자 본인 -----
+    /** 우리 세대가 참여했는지 (누가 눌렀든) */
     private Boolean participated;
+    /** 실천 체크는 누른 사람만 할 수 있다 */
+    private Boolean participatedByMe;
+    private String participantName;
     private LocalDateTime participatedAt;
-    /** 절전 실천 가이드와 체크 현황 (n / 3개) */
+    /** 참여만으로 받는 예상 크레딧 (원) = 첫 참여 + 연속 참여. 감축 성과금·목표 달성금은 정산 때 정해져 넣지 않는다 */
+    private Integer expectedCredit;
     private List<GuideDto> guides;
     private Integer checkedCount;
     private Integer guideCount;
@@ -66,11 +68,10 @@ public class CampaignStatusDto {
     @Getter
     @AllArgsConstructor
     public static class ParticipantDto {
-        private String householdName;
+        private String userName;
         private String dong;
         private String ho;
         private LocalDateTime participatedAt;
-        /** 실천 확인 (체크한 항목 수) */
         private Integer checkedCount;
     }
 }

@@ -1,56 +1,51 @@
 package com.companywe.communitydr.api.service;
 
 import com.companywe.communitydr.api.constant.CommCd;
-import com.companywe.communitydr.api.domain.CreditHistory;
 import com.companywe.communitydr.api.domain.DrEvent;
-import com.companywe.communitydr.api.domain.DrEventParticipation;
-import com.companywe.communitydr.api.repository.CreditHistoryRepository;
+import com.companywe.communitydr.api.repository.AlarmHistoryRepository;
 import com.companywe.communitydr.api.repository.DrEventParticipationRepository;
 import com.companywe.communitydr.api.repository.DrEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
+import java.util.UUID;
 
-/**
- * 캠페인 상태 전환과 정산.
- *   예정 → 진행 : 시작 시각이 되면
- *   진행 → 종료 : 종료 시각이 되면
- *   정산        : 종료 뒤 마지막 계측값이 들어올 시간을 두고(기본 90초) 한 번만
- * 상태는 "지금 상태가 맞을 때만" 바꾸므로 같은 작업이 두 번 돌아도 한 번만 처리된다.
- */
+/** 캠페인 상태 전환과 알림. 상태는 "지금 상태가 맞을 때만" 바꾸므로 같은 작업이 두 번 돌아도 한 번만 처리된다 */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class EventLifecycleService {
+    /** 기준값을 만드는 5분 값의 개수 (시작 직전 1시간) */
+    private static final int BASELINE_SLOTS = 12;
+    /** 시작하고 이만큼 지나면 5분 값이 덜 모였어도 있는 값으로 기준값을 채운다 */
+    private static final int BASELINE_WAIT_MINUTES = 5;
+
+    /** 감축 독려는 참여 마감 시각부터 이만큼 동안만 본다 */
+    private static final int URGE_WINDOW_MINUTES = 5;
+    /** 종료하고 이만큼 지나면 계측값이 덜 들어왔어도 종료 알림을 보낸다 */
+    private static final int END_WAIT_MINUTES = 10;
+    /** 끝난 지 이보다 오래된 캠페인의 종료 알림은 보내지 않는다 */
+    private static final int END_NOTIFY_HOURS = 6;
+
     private final DrEventRepository drEventRepository;
     private final DrEventParticipationRepository drEventParticipationRepository;
-    private final CreditHistoryRepository creditHistoryRepository;
+    private final AlarmHistoryRepository alarmHistoryRepository;
     private final AlarmService alarmService;
-    private final JdbcTemplate jdbcTemplate;
+    private final DemandService demandService;
 
-    /** 종료 뒤 정산까지 기다리는 시간 (초). 마지막 1분의 계측값이 들어온 뒤 정산하기 위해서다 */
-    @Value("${cdr.event.settle-delay-seconds:90}")
-    private int settleDelaySeconds;
+    /** 정산과 같은 기준: 1분 값이 이 비율보다 적게 들어온 구간은 값이 없는 것으로 본다 */
+    @Value("${cdr.settle-min-coverage:0.8}")
+    private double minCoverage = 0.8;
 
-    /** 캠페인 구간의 계측값이 다 들어오기를 기다리는 최대 시간 (분). 지나면 있는 값으로 정산한다 */
-    @Value("${cdr.event.settle-max-wait-minutes:1440}")
-    private int settleMaxWaitMinutes;
-
-    /** 첫 참여금, 연속 참여금 (원). 0 이면 적립하지 않는다 */
-    @Value("${cdr.credit.first:1000}")
-    private int firstCredit;
-
-    @Value("${cdr.credit.streak:1000}")
-    private int streakCredit;
+    public List<DrEvent> findToNotify(LocalDateTime now) {
+        return drEventRepository.findToNotify(now);
+    }
 
     public List<DrEvent> findToStart(LocalDateTime now) {
         return drEventRepository.findAllByEventStatusCodeAndEventStartDateTimeLessThanEqual(CommCd.EvtStat.PLANNED, now);
@@ -60,131 +55,124 @@ public class EventLifecycleService {
         return drEventRepository.findAllByEventStatusCodeAndEventEndDateTimeLessThanEqual(CommCd.EvtStat.RUNNING, now);
     }
 
-    public List<DrEvent> findToSettle(LocalDateTime now) {
-        return drEventRepository.findAllByEventStatusCodeAndSettlementAmountIsNullAndEventEndDateTimeLessThanEqual(
-                CommCd.EvtStat.ENDED, now.minusSeconds(settleDelaySeconds));
+    public List<DrEvent> findToUrge(LocalDateTime now) {
+        return drEventRepository.findToUrge(now.minusMinutes(URGE_WINDOW_MINUTES), now);
     }
 
+    public List<DrEvent> findToNotifyEnd(LocalDateTime now) {
+        return drEventRepository.findToNotifyEnd(now.minusHours(END_NOTIFY_HOURS));
+    }
+
+    public List<DrEvent> findToFillBaseline() {
+        return drEventRepository.findAllByEventStatusCodeAndBaselineKwIsNull(CommCd.EvtStat.RUNNING);
+    }
+
+    /** 캠페인 줄을 잠근 뒤 발송 기록을 다시 확인하므로 두 번 나가지 않는다 */
     @Transactional
-    public boolean start(Long eventId) {
+    public boolean notifyPlanned(Long eventId) {
+        DrEvent event = drEventRepository.findByIdForUpdate(eventId).orElseThrow();
+        if (!CommCd.EvtStat.PLANNED.equals(event.getEventStatusCode())
+                || alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(eventId, CommCd.AlarmTyp.PLANNED)) {
+            return false;
+        }
+        alarmService.send(event, CommCd.AlarmTyp.PLANNED);
+        log.info("[event] {}차 예정 알림", eventId);
+        return true;
+    }
+
+    /** 예정 → 진행. 서버가 멈춰 있다가 켜져 종료 시각까지 지난 캠페인은 시작 알림 없이 상태만 넘긴다 */
+    @Transactional
+    public boolean start(Long eventId, LocalDateTime now) {
         if (drEventRepository.changeStatus(eventId, CommCd.EvtStat.PLANNED, CommCd.EvtStat.RUNNING) != 1) return false;
         DrEvent event = drEventRepository.findById(eventId).orElseThrow();
-        alarmService.send(event, CommCd.AlarmTyp.START);
-        log.info("[event] {}차 시작", eventId);
+        if (now.isBefore(event.getEventEndDateTime())) {
+            alarmService.send(event, CommCd.AlarmTyp.START);
+            log.info("[event] {}차 시작", eventId);
+        } else {
+            log.info("[event] {}차 시작 (종료 시각이 지나 시작 알림은 보내지 않음)", eventId);
+        }
         return true;
     }
 
     @Transactional
     public boolean end(Long eventId) {
         if (drEventRepository.changeStatus(eventId, CommCd.EvtStat.RUNNING, CommCd.EvtStat.ENDED) != 1) return false;
-        DrEvent event = drEventRepository.findById(eventId).orElseThrow();
-        alarmService.send(event, CommCd.AlarmTyp.END);
         log.info("[event] {}차 종료", eventId);
         return true;
     }
 
-    /**
-     * 정산: 감축량을 확정하고 참여자별 크레딧을 "정산 중"으로 만든다.
-     *   감축량(kWh) = 캠페인 시간 동안의 (기준부하 − 실제 수요전력) 합계 (단지 전체 계량값 기준)
-     *   정산 총액 = 감축량 × 단가, 1인당 = 총액 ÷ 참여자 수 (원 미만 버림)
-     * @return 이번 실행이 정산했으면 true
-     */
     @Transactional
-    public boolean settle(Long eventId) {
+    public void notifyJoined(Long eventId, UUID userUuid) {
         DrEvent event = drEventRepository.findById(eventId).orElseThrow();
-        List<DrEventParticipation> participations = drEventParticipationRepository.findAllWithUserByEventId(eventId);
+        alarmService.send(event, CommCd.AlarmTyp.JOIN, List.of(userUuid), null);
+    }
 
-        Map<String, Object> measured = measure(event, event.getEventEndDateTime());
-
-        // 계측값이 다 들어온 뒤에 정산한다. 정산은 한 번뿐이라, 서버가 꺼져 있었거나 계측 API 가 늦어
-        // 값이 빠진 채로 계산하면 감축량이 적게 확정된다. 덜 들어왔으면 다음 실행으로 미룬다.
-        long measuredMinutes = ((Number) measured.get("minutes")).longValue();
-        long expectedMinutes = countCblMinutes(eventId);
-        if (measuredMinutes < expectedMinutes) {
-            long waitedMinutes = Duration.between(event.getEventEndDateTime(), LocalDateTime.now()).toMinutes();
-            if (waitedMinutes < settleMaxWaitMinutes) {
-                if (waitedMinutes % 10 == 2) {
-                    log.warn("[event] {}차 정산 대기: 계측값 {}/{}분 (종료 후 {}분 경과)", eventId, measuredMinutes, expectedMinutes, waitedMinutes);
-                }
-                return false;
-            }
-            log.warn("[event] {}차 계측값이 {}/{}분만 들어온 채로 정산합니다 (종료 후 {}분 경과)", eventId, measuredMinutes, expectedMinutes, waitedMinutes);
-        }
-        double rawKwh = ((Number) measured.get("kwh")).doubleValue();
-        Double cblKw = measured.get("cbl") == null ? event.getCblKw()
-                : Double.valueOf(Math.round(((Number) measured.get("cbl")).doubleValue() * 10) / 10.0);
-
-        SettlementCalculator.Result result = SettlementCalculator.calculate(rawKwh, event.getUnitPrice(), participations.size());
-        double hours = event.durationHours();
-        double reductionKw = hours > 0 ? Math.round(result.reductionKwh() / hours * 10) / 10.0 : 0;
-
-        // 아직 정산하지 않은 종료 캠페인일 때만 기록된다. 0 이면 다른 실행이 이미 정산한 것이다
-        if (drEventRepository.recordSettlement(eventId, cblKw, reductionKw, result.reductionKwh(),
-                result.settlementAmount(), participations.size(), result.perCredit()) != 1) {
+    /** 감축 독려: 참여 마감 시각에 감축량이 목표에 못 미치면 참여한 사람들에게 한 번. 감축량을 모르면 보내지 않는다 */
+    @Transactional
+    public boolean urge(Long eventId, LocalDateTime now) {
+        DrEvent event = drEventRepository.findByIdForUpdate(eventId).orElseThrow();
+        if (!CommCd.EvtStat.RUNNING.equals(event.getEventStatusCode()) || !now.isBefore(event.getEventEndDateTime())
+                || alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(eventId, CommCd.AlarmTyp.URGE)) {
             return false;
         }
+        SettlementCalculator.Result result = SettlementCalculator.calculate(event.getBaselineKw(),
+                demandService.average5minKw(event.getSite().getSiteUuid(), event.getEventStartDateTime(), now),
+                event.getTargetReductionKw());
+        if (!result.measured() || Boolean.TRUE.equals(result.goalAchieved())) return false;
 
-        // 연속 참여 판정용: 이 캠페인 바로 앞에 끝난 캠페인
-        DrEvent previous = drEventRepository
-                .findFirstBySite_SiteUuidAndEventStatusCodeAndEventStartDateTimeLessThanOrderByEventStartDateTimeDesc(
-                        event.getSite().getSiteUuid(), CommCd.EvtStat.ENDED, event.getEventStartDateTime())
-                .orElse(null);
-
-        for (DrEventParticipation participation : participations) {
-            participation.updateEstimatedCredit(result.perCredit());
-
-            if (result.perCredit() > 0) {
-                saveCredit(participation, event, CommCd.CrdtTyp.SAVING, result.perCredit());
-            }
-            // 고정 적립금은 감축량과 별개로 적립한다
-            boolean first = !drEventParticipationRepository.existsEarlierParticipation(
-                    participation.getUser().getUserUuid(), event.getEventStartDateTime());
-            if (first && firstCredit > 0) {
-                saveCredit(participation, event, CommCd.CrdtTyp.FIRST, firstCredit);
-            }
-            boolean streak = previous != null && drEventParticipationRepository.existsByEvent_EventIdAndUser_UserUuid(
-                    previous.getEventId(), participation.getUser().getUserUuid());
-            if (streak && streakCredit > 0) {
-                saveCredit(participation, event, CommCd.CrdtTyp.STREAK, streakCredit);
-            }
-        }
-
-        log.info("[event] {}차 정산: 감축량 {} kWh × {}원 = {}원, 참여 {}세대, 세대당 {}원", eventId,
-                result.reductionKwh(), event.getUnitPrice(), result.settlementAmount(), participations.size(), result.perCredit());
+        List<UUID> participants = drEventParticipationRepository.findAllWithUserByEventId(eventId).stream()
+                .map(participation -> participation.getUser().getUserUuid())
+                .toList();
+        if (participants.isEmpty()) return false;
+        alarmService.send(event, CommCd.AlarmTyp.URGE, participants, result);
+        log.info("[event] {}차 감축 독려 알림 (감축량 {} kW, 목표 {} kW)", eventId, result.reductionKw(), event.getTargetReductionKw());
         return true;
     }
 
-    /** 기준부하가 있는 분 수 = 정산에 필요한 계측값의 분 수 */
-    private long countCblMinutes(Long eventId) {
-        Long count = jdbcTemplate.queryForObject(
-                "SELECT count(DISTINCT \"timestamp\") FROM smd_cbl WHERE evt_id = ?", Long.class, eventId);
-        return count == null ? 0 : count;
+    /** 종료 알림: 감축량이 정산과 달라지지 않게 마지막 계측값까지 들어온 뒤 보낸다. 기다려도 모자라면 정산과 같은 기준으로 보고, 그보다 적으면 "집계 중" */
+    @Transactional
+    public boolean notifyEnded(Long eventId, LocalDateTime now) {
+        DrEvent event = drEventRepository.findByIdForUpdate(eventId).orElseThrow();
+        if (!CommCd.EvtStat.ENDED.equals(event.getEventStatusCode())
+                || alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(eventId, CommCd.AlarmTyp.END)) {
+            return false;
+        }
+        UUID siteUuid = event.getSite().getSiteUuid();
+        LocalDateTime start = event.getEventStartDateTime();
+        LocalDateTime end = event.getEventEndDateTime();
+        boolean complete = demandService.count1minSamples(siteUuid, start, end) >= event.durationMinutes();
+        if (!complete && now.isBefore(end.plusMinutes(END_WAIT_MINUTES))) return false;
+
+        SettlementCalculator.Result result = SettlementCalculator.calculate(
+                measuredAverageKw(siteUuid, start.minusHours(1), start), measuredAverageKw(siteUuid, start, end),
+                event.getTargetReductionKw());
+        alarmService.send(event, CommCd.AlarmTyp.END, null, result);
+        log.info("[event] {}차 종료 알림", eventId);
+        return true;
     }
 
-    private void saveCredit(DrEventParticipation participation, DrEvent event, String typeCode, int amount) {
-        creditHistoryRepository.save(CreditHistory.builder()
-                .user(participation.getUser())
-                .event(event)
-                .creditTypeCode(typeCode)
-                .creditAmount(amount)
-                .creditStatusCode(CommCd.CrdtStat.SETTLING)
-                .creditDate(event.getEventEndDateTime().toLocalDate())
-                .build());
+    private Double measuredAverageKw(UUID siteUuid, LocalDateTime from, LocalDateTime to) {
+        long minutes = Duration.between(from, to).toMinutes();
+        // 곱셈 오차로 딱 맞는 개수가 모자라게 나오지 않게 여유를 둔다
+        if (demandService.count1minSamples(siteUuid, from, to) + 1e-9 < minutes * minCoverage) return null;
+        return demandService.average5minKw(siteUuid, from, to);
     }
 
-    /**
-     * 시작부터 until 까지의 감축량을 계량값으로 구한다.
-     * @return kwh: (기준부하 − 실제) 합계 ÷ 60, cbl: 기준부하 평균, minutes: 계산에 쓴 분 수
-     */
-    public Map<String, Object> measure(DrEvent event, LocalDateTime until) {
-        return jdbcTemplate.queryForMap(
-                "SELECT coalesce(sum(c.v - a.v), 0) / 60.0 AS kwh, avg(c.v) AS cbl, count(*) AS minutes " +
-                        "  FROM (SELECT \"timestamp\" AS ts, sum(value) AS v FROM smd_cbl WHERE evt_id = ? GROUP BY 1) c " +
-                        "  JOIN (SELECT \"timestamp\" AS ts, sum(value) AS v FROM smd_data_1 " +
-                        "         WHERE site_uuid = ? AND \"timestamp\" >= ? AND \"timestamp\" < ? GROUP BY 1) a USING (ts) " +
-                        " WHERE c.ts >= ? AND c.ts < ?",
-                event.getEventId(), event.getSite().getSiteUuid().toString(),
-                Timestamp.valueOf(event.getEventStartDateTime()), Timestamp.valueOf(until),
-                Timestamp.valueOf(event.getEventStartDateTime()), Timestamp.valueOf(until));
+    /** 진행 중인 캠페인의 기준값(시작 직전 1시간 평균)을 채운다. 최종 값은 정산할 때 다시 계산해 덮는다 */
+    @Transactional
+    public boolean fillBaseline(Long eventId, LocalDateTime now) {
+        DrEvent event = drEventRepository.findById(eventId).orElseThrow();
+        if (!CommCd.EvtStat.RUNNING.equals(event.getEventStatusCode()) || event.getBaselineKw() != null) return false;
+
+        UUID siteUuid = event.getSite().getSiteUuid();
+        LocalDateTime start = event.getEventStartDateTime();
+        boolean complete = demandService.count5min(siteUuid, start.minusHours(1), start) >= BASELINE_SLOTS;
+        if (!complete && now.isBefore(start.plusMinutes(BASELINE_WAIT_MINUTES))) return false;
+
+        Double baselineKw = SettlementCalculator.round2(demandService.average5minKw(siteUuid, start.minusHours(1), start));
+        if (baselineKw == null) return false;
+        event.updateBaselineKw(baselineKw);
+        log.info("[event] {}차 기준값 {} kW", eventId, baselineKw);
+        return true;
     }
 }

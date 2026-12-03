@@ -18,20 +18,29 @@ public class EventScheduler {
     private final EventLifecycleService eventLifecycleService;
 
     /**
-     * 캠페인 상태 전환. 매분 2초에 확인한다 (13:00 시작이면 13:00:02 에 "진행"이 된다).
-     * 서버가 꺼져 있다가 켜져도, 시각이 지난 캠페인은 켜진 뒤 첫 실행에서 한꺼번에 처리된다.
+     * 예정 알림과 캠페인 상태 전환. 서버가 꺼져 있다가 켜지면 시각이 지난 캠페인은 첫 실행에서 한꺼번에 처리되고,
+     * 그때 종료 시각까지 지난 캠페인은 시작 알림 없이 종료 알림만 나간다.
      */
     @Scheduled(cron = "2 * * * * *", zone = "Asia/Seoul")
     public void run() {
         LocalDateTime now = LocalDateTime.now();
+        for (DrEvent event : eventLifecycleService.findToNotify(now)) {
+            safely("예정 알림", event, () -> eventLifecycleService.notifyPlanned(event.getEventId()));
+        }
         for (DrEvent event : eventLifecycleService.findToStart(now)) {
-            safely("시작", event, () -> eventLifecycleService.start(event.getEventId()));
+            safely("시작", event, () -> eventLifecycleService.start(event.getEventId(), now));
         }
         for (DrEvent event : eventLifecycleService.findToEnd(now)) {
             safely("종료", event, () -> eventLifecycleService.end(event.getEventId()));
         }
-        for (DrEvent event : eventLifecycleService.findToSettle(now)) {
-            safely("정산", event, () -> eventLifecycleService.settle(event.getEventId()));
+        for (DrEvent event : eventLifecycleService.findToNotifyEnd(now)) {
+            safely("종료 알림", event, () -> eventLifecycleService.notifyEnded(event.getEventId(), now));
+        }
+        for (DrEvent event : eventLifecycleService.findToFillBaseline()) {
+            safely("기준값 계산", event, () -> eventLifecycleService.fillBaseline(event.getEventId(), now));
+        }
+        for (DrEvent event : eventLifecycleService.findToUrge(now)) {
+            safely("감축 독려", event, () -> eventLifecycleService.urge(event.getEventId(), now));
         }
     }
 

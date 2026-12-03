@@ -11,41 +11,40 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-/** 운영자 알람 관리 조회: 발송 이력 (최근 발송부터) */
 @Repository
 @RequiredArgsConstructor
 public class AdminAlarmQueryRepository {
     private static final String FROM =
-            "  FROM alarm_hst a " +
-            "  LEFT JOIN dr_evt e ON e.evt_id = a.evt_id " +
-            " WHERE coalesce(e.site_uuid, :site) = :site " +
-            "   AND a.send_dtm >= :from AND a.send_dtm < :to " +
-            "   AND (:alarmType = '' OR a.alarm_typ_cd = :alarmType) " +
-            "   AND (:channel = '' OR a.chnl_cd = :channel) ";
+            "  FROM dr_alarm a " +
+            "  LEFT JOIN dr_event e ON e.id = a.event_id " +
+            " WHERE (e.place_id = :site OR a.event_id IS NULL) " +
+            "   AND a.sent_at >= :from AND a.sent_at < :to " +
+            "   AND (:alarmType = '' OR a.type = :alarmType) " +
+            "   AND (:channel = '' OR a.channel = :channel) ";
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    /** @param from, to 발송일 범위 (둘 다 포함). null 이면 제한하지 않는다 */
+    /** from, to 는 발송일 범위 (둘 다 포함). null 이면 제한하지 않는다 */
     public List<AdminAlarmDto.ItemDto> findAll(UUID siteUuid, LocalDate from, LocalDate to, String alarmTypeCode,
                                                String channelCode, int offset, int limit) {
         return jdbc.query(
-                "SELECT a.alarm_id, a.send_dtm, a.evt_id, e.evt_st_dtm, e.evt_ed_dtm, a.alarm_typ_cd, a.chnl_cd, " +
-                "       a.trgt_cnt, a.succ_cnt, a.fail_cnt, a.rmk " +
+                "SELECT a.id, a.sent_at, a.event_id, e.start_at, e.end_at, a.type, a.channel, " +
+                "       a.target_count, a.success_count, a.fail_count, a.remark " +
                 FROM +
-                " ORDER BY a.send_dtm DESC, a.alarm_id DESC LIMIT :limit OFFSET :offset",
+                " ORDER BY a.sent_at DESC, a.id DESC LIMIT :limit OFFSET :offset",
                 params(siteUuid, from, to, alarmTypeCode, channelCode).addValue("limit", limit).addValue("offset", offset),
                 (rs, i) -> AdminAlarmDto.ItemDto.builder()
-                        .alarmId(rs.getLong("alarm_id"))
-                        .sendDateTime(rs.getTimestamp("send_dtm").toLocalDateTime())
-                        .eventId((Long) rs.getObject("evt_id"))
-                        .eventStartDateTime(rs.getTimestamp("evt_st_dtm") == null ? null : rs.getTimestamp("evt_st_dtm").toLocalDateTime())
-                        .eventEndDateTime(rs.getTimestamp("evt_ed_dtm") == null ? null : rs.getTimestamp("evt_ed_dtm").toLocalDateTime())
-                        .alarmTypeCode(rs.getString("alarm_typ_cd"))
-                        .channelCode(rs.getString("chnl_cd"))
-                        .targetCount((Integer) rs.getObject("trgt_cnt"))
-                        .successCount((Integer) rs.getObject("succ_cnt"))
-                        .failCount((Integer) rs.getObject("fail_cnt"))
-                        .remark(rs.getString("rmk"))
+                        .alarmId(rs.getLong("id"))
+                        .sendDateTime(rs.getTimestamp("sent_at").toLocalDateTime())
+                        .eventId((Long) rs.getObject("event_id"))
+                        .eventStartDateTime(rs.getTimestamp("start_at") == null ? null : rs.getTimestamp("start_at").toLocalDateTime())
+                        .eventEndDateTime(rs.getTimestamp("end_at") == null ? null : rs.getTimestamp("end_at").toLocalDateTime())
+                        .alarmTypeCode(rs.getString("type"))
+                        .channelCode(rs.getString("channel"))
+                        .targetCount((Integer) rs.getObject("target_count"))
+                        .successCount((Integer) rs.getObject("success_count"))
+                        .failCount((Integer) rs.getObject("fail_count"))
+                        .remark(rs.getString("remark"))
                         .build());
     }
 
@@ -58,7 +57,7 @@ public class AdminAlarmQueryRepository {
     private static MapSqlParameterSource params(UUID siteUuid, LocalDate from, LocalDate to, String alarmTypeCode, String channelCode) {
         LocalDate start = from == null ? LocalDate.of(2000, 1, 1) : from;
         LocalDate end = to == null ? LocalDate.of(2999, 12, 31) : to;
-        return new MapSqlParameterSource("site", siteUuid.toString())
+        return new MapSqlParameterSource("site", siteUuid)
                 .addValue("from", Timestamp.valueOf(start.atStartOfDay()))
                 .addValue("to", Timestamp.valueOf(end.plusDays(1).atStartOfDay()))
                 .addValue("alarmType", alarmTypeCode == null ? "" : alarmTypeCode.trim())

@@ -11,7 +11,7 @@ import com.companywe.communitydr.api.error.exception.EventException;
 import com.companywe.communitydr.api.repository.DrEventParticipationRepository;
 import com.companywe.communitydr.api.repository.DrEventRepository;
 import com.companywe.communitydr.api.repository.DrGuideRepository;
-import com.companywe.communitydr.api.repository.HouseholdRepository;
+import com.companywe.communitydr.api.repository.SectionRepository;
 import com.companywe.communitydr.api.repository.UsersRepository;
 import com.companywe.communitydr.api.repository.query.AdminEventQueryRepository;
 import com.companywe.xergy.commons.Pagination;
@@ -37,26 +37,24 @@ public class AdminEventQueryService {
     private final DrEventRepository drEventRepository;
     private final DrEventParticipationRepository drEventParticipationRepository;
     private final DrGuideRepository drGuideRepository;
-    private final HouseholdRepository householdRepository;
+    private final SectionRepository sectionRepository;
     private final UsersRepository usersRepository;
     private final AdminEventQueryRepository adminEventQueryRepository;
     private final CommonCodeService commonCodeService;
 
     public AdminEventDto.ListDto getEvents(Pagination pagination) {
         UUID siteUuid = operatorSiteService.getSite().getSiteUuid();
-        Map<String, String> statusNames = commonCodeService.names("EVT_STAT");
+        Map<String, String> statusNames = commonCodeService.names(CommCd.Typ.EVENT_STATUS);
 
         List<EventResponseDto> active = drEventRepository
                 .findAllBySite_SiteUuidAndEventStatusCodeInOrderByEventStartDateTimeAsc(siteUuid, ACTIVE).stream()
-                .map(event -> EventResponseDto.of(event,
-                        (int) drEventParticipationRepository.countByEvent_EventId(event.getEventId()), statusNames))
+                .map(event -> toDto(event, statusNames))
                 .toList();
 
         Page<DrEvent> history = drEventRepository.findHistory(siteUuid, HISTORY,
                 PageRequest.of(pagination.getOffset() / pagination.getLimit(), pagination.getLimit()));
-        // 종료된 이벤트의 참여자 수는 정산할 때 기록한 값. 취소된 이벤트는 비운다
         List<EventResponseDto> rows = history.getContent().stream()
-                .map(event -> EventResponseDto.of(event, null, statusNames))
+                .map(event -> toDto(event, statusNames))
                 .toList();
         return new AdminEventDto.ListDto(active, new PagingResponseDto<>(rows, (int) history.getTotalElements()));
     }
@@ -83,12 +81,18 @@ public class AdminEventQueryService {
         long endedEventCount = drEventRepository.countBySite_SiteUuidAndEventStatusCode(siteUuid, CommCd.EvtStat.ENDED);
 
         return AdminEventDto.ParticipantsDto.builder()
-                .event(EventResponseDto.of(event, participantCount, commonCodeService.names("EVT_STAT")))
-                .householdCount(householdRepository.findAllBySite_SiteUuidAndDelFlagFalse(siteUuid).size())
+                .event(EventResponseDto.of(event, participantCount, commonCodeService.names(CommCd.Typ.EVENT_STATUS)))
+                .householdCount((int) sectionRepository.countHouseholds(siteUuid))
                 .guideCount(drGuideRepository.findAllByUseFlagTrueOrderBySortIndexAsc().size())
                 .result(adminEventQueryRepository.findParticipants(siteUuid, eventId, endedEventCount,
                         pagination.getOffset(), pagination.getLimit()))
                 .total(participantCount)
                 .build();
+    }
+
+    // 참여 세대 수는 지금 센 값 (정산 뒤에는 정산할 때 기록한 값을 쓴다)
+    private EventResponseDto toDto(DrEvent event, Map<String, String> statusNames) {
+        return EventResponseDto.of(event,
+                (int) drEventParticipationRepository.countByEvent_EventId(event.getEventId()), statusNames);
     }
 }

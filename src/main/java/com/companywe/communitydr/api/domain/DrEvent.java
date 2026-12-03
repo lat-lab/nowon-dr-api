@@ -1,85 +1,110 @@
 package com.companywe.communitydr.api.domain;
 
+import com.companywe.communitydr.api.constant.CommCd;
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
-import java.time.LocalDate;
+import java.time.Duration;
 import java.time.LocalDateTime;
 
-/** 절전 캠페인(이벤트). eventId 가 이벤트 차수 */
+/** 절전 캠페인. eventId 가 차수 */
 @Entity
 @Getter
-@Table(name = "dr_evt")
+@Table(name = "dr_event")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class DrEvent extends BaseEntity {
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "evt_id")
+    @Column(name = "id")
     private Long eventId;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "site_uuid", nullable = false)
+    @JoinColumn(name = "place_id", nullable = false)
     private Site site;
 
-    @Column(name = "evt_st_dtm", nullable = false)
+    @Column(name = "start_at", nullable = false)
     private LocalDateTime eventStartDateTime;
 
-    @Column(name = "evt_ed_dtm", nullable = false)
+    @Column(name = "end_at", nullable = false)
     private LocalDateTime eventEndDateTime;
 
-    @Column(name = "trgt_rdc_kw")
-    private Double targetReductionKw;
-
-    @Column(name = "unit_prc", nullable = false)
-    private Integer unitPrice;
-
-    @Column(name = "evt_stat_cd", length = 20, nullable = false)
+    @Column(name = "status", length = 20, nullable = false)
     private String eventStatusCode;
 
-    @Column(name = "cbl_kw")
-    private Double cblKw;
+    @Column(name = "target_kw")
+    private Double targetReductionKw;
 
-    @Column(name = "rdc_kw")
+    /** 예정 알림 시각 = 시작 1시간 전 */
+    @Column(name = "notify_at")
+    private LocalDateTime notifyDateTime;
+
+    /** 참여 마감 = 종료 − 캠페인 시간의 절반 */
+    @Column(name = "join_close_at")
+    private LocalDateTime joinCloseDateTime;
+
+    /** 시작 직전 1시간의 5분 값 평균 */
+    @Column(name = "baseline_kw")
+    private Double baselineKw;
+
+    /** 캠페인 동안의 평균 */
+    @Column(name = "actual_kw")
+    private Double actualKw;
+
+    /** 기준값 − 실제 (0 미만은 0) */
+    @Column(name = "reduction_kw")
     private Double reductionKw;
 
-    @Column(name = "rdc_kwh")
-    private Double reductionKwh;
+    /** 감축량 ≥ 목표량 */
+    @Column(name = "goal_achieved")
+    private Boolean goalAchieved;
 
-    @Column(name = "stlm_amt")
-    private Integer settlementAmount;
+    @Column(name = "settle_status", length = 20)
+    private String settleStatusCode;
 
-    @Column(name = "prtcp_cnt")
+    @Column(name = "settled_at")
+    private LocalDateTime settledDateTime;
+
+    /** 참여 세대 수 */
+    @Column(name = "participant_count")
     private Integer participantCount;
 
-    @Column(name = "per_crdt")
-    private Integer perCredit;
-
-    @Column(name = "cncl_rsn", length = 200)
+    @Column(name = "cancel_reason", length = 200)
     private String cancelReason;
 
     @Builder
     public DrEvent(Site site, LocalDateTime eventStartDateTime, LocalDateTime eventEndDateTime,
-                   Double targetReductionKw, Integer unitPrice, String eventStatusCode) {
+                   Double targetReductionKw, String eventStatusCode) {
         this.site = site;
         this.eventStartDateTime = eventStartDateTime;
         this.eventEndDateTime = eventEndDateTime;
         this.targetReductionKw = targetReductionKw;
-        this.unitPrice = unitPrice;
         this.eventStatusCode = eventStatusCode;
+        this.notifyDateTime = eventStartDateTime.minusHours(1);
+        this.joinCloseDateTime = eventEndDateTime.minus(Duration.between(eventStartDateTime, eventEndDateTime).dividedBy(2));
+        this.settleStatusCode = CommCd.SettleStat.WAITING;
     }
 
-    /** 기준부하 평균 (kW) */
-    public void updateCblKw(Double cblKw) {
-        this.cblKw = cblKw;
+    public void updateBaselineKw(Double baselineKw) {
+        this.baselineKw = baselineKw;
     }
 
     public void cancel(String cancelReason) {
-        this.eventStatusCode = "CANCELED";
+        this.eventStatusCode = CommCd.EvtStat.CANCELED;
         this.cancelReason = cancelReason;
     }
 
-    /** 캠페인 시간 (시간 단위). 예: 30분 → 0.5 */
+    public long durationMinutes() {
+        return Duration.between(eventStartDateTime, eventEndDateTime).toMinutes();
+    }
+
     public double durationHours() {
-        return java.time.Duration.between(eventStartDateTime, eventEndDateTime).toMinutes() / 60.0;
+        return durationMinutes() / 60.0;
+    }
+
+    public boolean isJoinableAt(LocalDateTime now) {
+        return !now.isBefore(notifyDateTime) && now.isBefore(joinCloseDateTime);
     }
 }
