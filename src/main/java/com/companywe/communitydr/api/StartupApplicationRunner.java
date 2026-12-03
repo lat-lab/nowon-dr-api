@@ -2,7 +2,7 @@ package com.companywe.communitydr.api;
 
 import com.companywe.communitydr.api.service.HouseholdService;
 import com.companywe.communitydr.api.service.MeterBackfillService;
-import com.companywe.communitydr.api.service.PartitionService;
+import com.companywe.communitydr.api.service.MeterCollectService;
 import com.companywe.communitydr.api.service.PowerAggregateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,43 +14,38 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
-/**
- * 서버가 기동할 때 한 번 실행한다.
- * - 서버가 꺼져 있어 월말 스케줄을 놓쳤더라도, 이번 달과 다음 달 파티션이 있도록 보장한다.
- * - 거주자 명단에 평문으로 들어 있는 전화번호를 암호화한다.
- * - 최근 며칠의 계측값에서 빠진 구간을 다시 받고, 꺼져 있던 동안 빠진 15분·일별 집계를 채운다.
- */
+/** 기동할 때 한 번: 명단의 평문 전화번호 암호화, 계측기 등록과 빠진 계측값 보충, 꺼져 있던 동안 빠진 집계 채우기 */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class StartupApplicationRunner implements ApplicationRunner {
-    private final PartitionService partitionService;
+
     private final HouseholdService householdService;
-    private final PowerAggregateService powerAggregateService;
+    private final MeterCollectService meterCollectService;
     private final MeterBackfillService meterBackfillService;
+    private final PowerAggregateService powerAggregateService;
 
     @Value("${cdr.scheduler.enabled:true}")
     private boolean schedulerEnabled;
 
     @Override
     public void run(ApplicationArguments args) {
-        LocalDate today = LocalDate.now();
-        partitionService.createMonthPartitions(today);
-        partitionService.createMonthPartitions(today.plusMonths(1));
-
-        // SQL 로 넣은 거주자 명단의 전화번호를 암호화한다
         householdService.encryptPlainMobileNumbers();
 
-        // 서버가 꺼져 있던 동안 빠진 집계를 채운다 (계측값 자체는 수집 스케줄러가 이어서 받는다)
         if (schedulerEnabled) {
-            // 꺼져 있기 전에 빠진 계측값이 있었으면 새벽 보충 수집을 기다리지 않고 지금 한 번 채운다
+            // 계측 API 가 답하지 않아도 서버는 뜬다. 수집 스케줄러가 이어서 다시 시도한다
             try {
+                meterCollectService.registerMeters();
                 meterBackfillService.backfill(LocalDateTime.now());
             } catch (Exception e) {
-                log.error("[meter] 기동 시 보충 수집 실패: {}", e.getMessage(), e);
+                log.error("[meter] 기동 시 계측기 등록·보충 수집 실패: {}", e.getMessage(), e);
             }
-            powerAggregateService.aggregate15min(LocalDateTime.now());
-            powerAggregateService.aggregateDailyCatchUp(today);
+            try {
+                powerAggregateService.aggregate15min(LocalDateTime.now());
+                powerAggregateService.aggregateDailyCatchUp(LocalDate.now());
+            } catch (Exception e) {
+                log.error("[meter] 기동 시 집계 보정 실패: {}", e.getMessage(), e);
+            }
         }
     }
 }

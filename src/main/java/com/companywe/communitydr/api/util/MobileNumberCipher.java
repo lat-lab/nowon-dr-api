@@ -11,10 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
 
-/**
- * 거주자 명단 전화번호 암호화 (AES-256-GCM).
- * 저장 모양: "enc:" + base64(IV 12바이트 + 암호문). 키는 환경변수 ENC_KEY (base64, 32바이트).
- */
+/** 명단 전화번호 암호화 (AES-256-GCM). 저장 모양: "enc:" + base64(IV 12바이트 + 암호문). 키는 환경변수 ENC_KEY (base64, 32바이트) */
 @Component
 public class MobileNumberCipher {
     private static final String PREFIX = "enc:";
@@ -50,7 +47,7 @@ public class MobileNumberCipher {
         }
     }
 
-    /** 암호화된 값이면 풀어서, 평문이면 그대로 돌려준다. */
+    /** 평문이면 그대로 돌려준다 */
     public String decrypt(String value) {
         if (!isEncrypted(value)) return value;
         try {
@@ -63,10 +60,7 @@ public class MobileNumberCipher {
         }
     }
 
-    /**
-     * 비교용으로 전화번호를 숫자만 남긴다.
-     * 예: "010-1234-5678" → "01012345678", "+82 10-1234-5678" → "01012345678"
-     */
+    /** 비교용으로 숫자만 남긴다. "+82 10-1234-5678" → "01012345678" */
     public static String normalize(String mobileNumber) {
         if (mobileNumber == null) return "";
         String digits = mobileNumber.replaceAll("[^0-9]", "");

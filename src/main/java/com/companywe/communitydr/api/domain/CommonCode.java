@@ -1,29 +1,30 @@
 package com.companywe.communitydr.api.domain;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
-/** 공통코드 */
+/** 화면 선택값과 상태 코드. typeCode 가 코드 묶음이다 (예: EVENT_STATUS) */
 @Entity
 @Getter
-@Table(name = "comm_cd")
+@Table(name = "dr_code")
 @IdClass(CommCodePK.class)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CommonCode extends BaseTimeEntity {
 
     @Id
-    @Column(name = "comm_cd", length = 20)
-    private String commCd;
+    @Column(name = "type", length = 20)
+    private String typeCode;
 
     @Id
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "comm_typ_cd")
-    private CommonTypCode commonTypCode;
+    @Column(name = "code", length = 20)
+    private String commCd;
 
-    @Column(name = "comm_cd_nm", length = 50)
+    @Column(name = "name", length = 50)
     private String commCdNm;
 
-    @Column(name = "comm_cd_val", length = 50, nullable = false)
+    @Column(name = "value", length = 50, nullable = false)
     private String commCdVal;
 
     @Column(name = "sort_index")

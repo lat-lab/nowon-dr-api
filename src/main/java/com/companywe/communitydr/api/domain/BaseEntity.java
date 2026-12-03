@@ -18,18 +18,18 @@ import java.time.LocalDateTime;
 public abstract class BaseEntity {
 
     @CreatedBy
-    @Column(name = "crt_user_id", updatable = false)
+    @Column(name = "created_by", updatable = false)
     private String crtUserId;
 
     @CreatedDate
-    @Column(name = "crt_dtm", updatable = false)
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime crtDateTime;
 
     @LastModifiedBy
-    @Column(name = "upt_user_id")
+    @Column(name = "updated_by")
     private String uptUserId;
 
     @LastModifiedDate
-    @Column(name = "upt_dtm")
+    @Column(name = "updated_at")
     private LocalDateTime uptDateTime;
 }

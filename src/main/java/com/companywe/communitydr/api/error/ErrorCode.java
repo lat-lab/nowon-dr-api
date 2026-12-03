@@ -12,10 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-/**
- * 오류 코드. 코드 번호와 문구는 err_msg_mng 테이블에서 읽어 채운다.
- * (enum 이름 = err_msg_mng.err_nm)
- */
+/** 코드 번호와 문구는 dr_error_message 테이블에서 읽어 채운다 (enum 이름 = dr_error_message.name) */
 @Getter
 @RequiredArgsConstructor
 public enum ErrorCode {
@@ -40,8 +37,7 @@ public enum ErrorCode {
 
     // 인증과 회원
     INVALID_PARAMETER,
-    HOUSEHOLD_NOT_MATCHED,
-    ALREADY_JOINED_HOUSEHOLD,
+    ALREADY_JOINED_RESIDENT,
     DUPLICATED_USER_ID,
     REQUIRED_TERMS_NOT_AGREED,
     INVALID_CURRENT_PASSWD,
@@ -49,19 +45,26 @@ public enum ErrorCode {
     NOT_FOUND_TERMS,
     KAKAO_NOT_READY,
     KAKAO_SIGNUP_EXPIRED,
+    KAKAO_LOGIN_FAILED,
+    SIGNUP_PENDING,
+    SIGNUP_REJECTED,
+    NOT_FOUND_RESIDENT,
+    USER_NOT_PENDING,
+    DUPLICATED_RESIDENT,
+    UNDER_AGE,
 
     // 절전 캠페인
     NOT_FOUND_EVENT,
     INVALID_EVENT_TIME,
     EVENT_NOT_WEEKDAY,
     EVENT_OVERLAPPED,
-    CBL_NOT_AVAILABLE,
     EVENT_NOT_CANCELABLE,
     EVENT_NOT_JOINABLE,
     ALREADY_PARTICIPATED,
     NOT_PARTICIPATED,
     EVENT_NOT_RUNNING,
     NOT_FOUND_GUIDE,
+    HOUSEHOLD_ALREADY_PARTICIPATED,
 
     // 공지사항
     NOT_FOUND_NOTICE,
@@ -96,7 +99,7 @@ public enum ErrorCode {
                     errorCode.ko = koErrInfo.getMessage();
                     errorCode.en = enErrInfo.getMessage();
                 } catch (Exception e) {
-                    log.error("[error-code] {} 의 문구가 err_msg_mng 에 없습니다.", errorCode.name());
+                    log.error("[error-code] {} 의 문구가 dr_error_message 에 없습니다.", errorCode.name());
                 }
             }
         }

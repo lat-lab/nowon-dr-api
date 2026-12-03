@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 
-/** 로그인은 했지만 권한이 없는 주소를 부른 경우 (예: 참여자가 /admin 호출) → 403 */
+/** 로그인은 했지만 권한이 없는 주소를 부른 경우 (예: 참여자가 /admin 호출) */
 @Component
 public class JwtAccessDeniedHandler implements AccessDeniedHandler {
 

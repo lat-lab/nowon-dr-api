@@ -1,27 +1,29 @@
 package com.companywe.communitydr.api.domain;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
-/** 오류 메시지 */
+/** name 이 서버 ErrorCode 의 이름과 같다 */
 @Entity
 @Getter
-@Table(name = "err_msg_mng")
+@Table(name = "dr_error_message")
 @IdClass(ErrorMessageManagementPK.class)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ErrorMessageManagement {
 
     @Id
-    @Column(name = "err_code", length = 20)
+    @Column(name = "code", length = 20)
     private String code;
 
     @Id
     @Column(name = "lang", length = 5)
     private String lang;
 
-    @Column(name = "err_nm", length = 50)
+    @Column(name = "name", length = 50)
     private String name;
 
-    @Column(name = "err_msg", length = 200)
+    @Column(name = "message", length = 200)
     private String message;
 }

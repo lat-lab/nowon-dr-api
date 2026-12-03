@@ -9,8 +9,8 @@ import com.companywe.communitydr.api.dto.NoticeDto;
 import com.companywe.communitydr.api.dto.NoticeRequestDto;
 import com.companywe.communitydr.api.error.ErrorCode;
 import com.companywe.communitydr.api.error.exception.CommonException;
-import com.companywe.communitydr.api.repository.HouseholdRepository;
 import com.companywe.communitydr.api.repository.NoticeRepository;
+import com.companywe.communitydr.api.repository.SectionRepository;
 import com.companywe.communitydr.api.repository.SiteDrConfigRepository;
 import com.companywe.communitydr.api.repository.UsersRepository;
 import lombok.RequiredArgsConstructor;
@@ -30,21 +30,22 @@ public class AdminSiteService {
 
     private final OperatorSiteService operatorSiteService;
     private final SiteDrConfigRepository siteDrConfigRepository;
-    private final HouseholdRepository householdRepository;
+    private final SectionRepository sectionRepository;
     private final UsersRepository usersRepository;
     private final NoticeRepository noticeRepository;
 
     public AdminSiteInfoDto getSiteInfo() {
         Site site = operatorSiteService.getSite();
         SiteDrConfig config = siteDrConfigRepository.findById(site.getSiteUuid()).orElse(null);
-        String address = Stream.of(site.getStrAddr() != null ? site.getStrAddr() : site.getZipAddr(), site.getDtlAddr())
+        // 건물(기존 place)에는 주소와 상세 주소만 있다
+        String address = Stream.of(site.getAddress(), site.getAddress2())
                 .filter(part -> part != null && !part.isBlank())
                 .collect(Collectors.joining(" "));
         return AdminSiteInfoDto.builder()
                 .siteName(site.getSiteName())
                 .address(address)
-                .householdCount(householdRepository.findAllBySite_SiteUuidAndDelFlagFalse(site.getSiteUuid()).size())
-                .managers(usersRepository.findOperatorsBySite(site.getSiteUuid(), PermissionCd.BUILDING_ADMIN.getId()).stream()
+                .householdCount((int) sectionRepository.countHouseholds(site.getSiteUuid()))
+                .managers(usersRepository.findOperatorsBySite(site.getSiteUuid(), PermissionCd.BUILDING_ADMIN.name()).stream()
                         .map(user -> new AdminSiteInfoDto.ManagerDto(user.getUserName(), user.getMobileNumber()))
                         .toList())
                 .inquiryName(config == null ? null : config.getInquiryName())
@@ -53,9 +54,8 @@ public class AdminSiteService {
                 .build();
     }
 
-    /** 공지사항 목록 (최근 것부터) */
     public List<NoticeDto> getNotices() {
-        return noticeRepository.findAllBySite_SiteUuidAndDelFlagFalseOrderByNoticeIdDesc(operatorSiteService.getSite().getSiteUuid())
+        return noticeRepository.findAllBySite_SiteUuidAndDelDateTimeIsNullOrderByNoticeIdDesc(operatorSiteService.getSite().getSiteUuid())
                 .stream()
                 .map(notice -> toDto(notice, false))
                 .toList();
@@ -90,11 +90,10 @@ public class AdminSiteService {
     }
 
     private Notice findNotice(Long noticeId) {
-        return noticeRepository.findByNoticeIdAndSite_SiteUuidAndDelFlagFalse(noticeId, operatorSiteService.getSite().getSiteUuid())
+        return noticeRepository.findByNoticeIdAndSite_SiteUuidAndDelDateTimeIsNull(noticeId, operatorSiteService.getSite().getSiteUuid())
                 .orElseThrow(() -> new CommonException(ErrorCode.NOT_FOUND_NOTICE));
     }
 
-    /** 제목(100자 이내)과 내용은 꼭 있어야 한다 */
     private static void validate(NoticeRequestDto request) {
         if (request == null || request.getTitle() == null || request.getTitle().isBlank()
                 || request.getTitle().trim().length() > TITLE_MAX

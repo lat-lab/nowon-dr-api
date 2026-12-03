@@ -114,8 +114,8 @@ public class JwtUtil implements InitializingBean {
     }
 
     private String issueToken(Authentication authentication, long validityInMilliSeconds, String key) {
-        Date iat = new Date(); // iat: 토큰이 발급된 시간 (issued at)
-        Date exp = new Date(iat.getTime() + validityInMilliSeconds); // exp: 토큰 만료 시간
+        Date iat = new Date();
+        Date exp = new Date(iat.getTime() + validityInMilliSeconds);
 
         String userUuid = ((JwtPrincipal) authentication.getPrincipal()).getUserUuid();
         String userId = ((JwtPrincipal) authentication.getPrincipal()).getUserId();
@@ -143,7 +143,6 @@ public class JwtUtil implements InitializingBean {
 
         Long permissionId = Long.valueOf(getDataFromToken(token, "pId"));
 
-        // 권한 번호를 스프링 시큐리티 권한으로 바꾼다 (/app 은 참여자, /admin 은 운영자만)
         PermissionCd permissionCd = PermissionCd.of(permissionId);
         List<SimpleGrantedAuthority> authorities = permissionCd == null
                 ? List.of()

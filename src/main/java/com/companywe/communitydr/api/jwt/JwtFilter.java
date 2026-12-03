@@ -22,7 +22,7 @@ public class JwtFilter extends GenericFilterBean {
 
     public static final String AUTHORIZATION_HEADER = "Authorization";
 
-    /** 토큰 없이 부를 수 있는 주소. SecurityConfig 도 이 목록을 쓴다. */
+    /** 토큰 없이 부를 수 있는 주소. SecurityConfig 도 이 목록을 쓴다 */
     public static final String[] PERMIT_ALL = {
             "/",
             "/api",
@@ -45,7 +45,7 @@ public class JwtFilter extends GenericFilterBean {
         String requestURI = httpServletRequest.getRequestURI();
         Boolean isRefrshToken = false;
 
-        if (!isPermitAll(requestURI)) { // token 없이 요청 제외
+        if (!isPermitAll(requestURI)) {
             if (requestURI.equals("/auth/reissue")) isRefrshToken = true;
             if (StringUtils.hasText(jwt) && jwtUtil.validateToken(jwt, isRefrshToken)) {
                 Authentication authentication = jwtUtil.getAuthentication(jwt);

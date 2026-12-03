@@ -58,7 +58,6 @@ public class GlobalExceptionHandler {
         return ResponseUtil.ERROR(HttpServletResponse.SC_BAD_REQUEST, errorResponse);
     }
 
-    // 요청 모양이 잘못된 경우 (본문 없음, 형식 오류, 필수 값 누락)
     @ExceptionHandler({HttpMessageNotReadableException.class, MissingServletRequestParameterException.class,
             MethodArgumentTypeMismatchException.class, HttpRequestMethodNotSupportedException.class})
     public ResponseEntity<ResponseDto> handleBadRequest(Exception e) {

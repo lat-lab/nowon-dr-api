@@ -8,7 +8,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.UUID;
 
-/** 지금 로그인한 사용자 정보를 꺼낸다 */
 public final class AuthenticationUtil {
     private AuthenticationUtil() {}
 

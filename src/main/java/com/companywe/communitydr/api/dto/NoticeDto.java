@@ -7,7 +7,7 @@ import lombok.Getter;
 
 import java.time.LocalDate;
 
-/** 공지사항. 목록에서는 content 를 내보내지 않는다 */
+/** 목록에서는 content 를 내보내지 않는다 */
 @Getter
 @Builder
 @AllArgsConstructor

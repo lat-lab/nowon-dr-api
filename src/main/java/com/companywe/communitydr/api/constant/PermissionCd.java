@@ -6,15 +6,22 @@ import lombok.Getter;
 @Getter
 @AllArgsConstructor
 public enum PermissionCd {
-    SYSTEM_ADMIN(1L),   // 시스템 통합 운영자
-    BUILDING_ADMIN(2L), // 건물에너지운영자
-    MEMBER(3L);         // 참여자(세대주)
+    SYSTEM_ADMIN(1L),
+    BUILDING_ADMIN(2L),
+    MEMBER(3L);
 
     private Long id;
 
-    /** 스프링 시큐리티 권한 이름 (ROLE_ 접두어 포함) */
     public String role() {
         return "ROLE_" + name();
+    }
+
+    /** dr_user.role 에 적힌 이름으로 찾는다 */
+    public static PermissionCd ofName(String name) {
+        for (PermissionCd cd : values()) {
+            if (cd.name().equals(name)) return cd;
+        }
+        return null;
     }
 
     public static PermissionCd of(Long id) {

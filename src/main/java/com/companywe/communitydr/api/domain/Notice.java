@@ -1,42 +1,41 @@
 package com.companywe.communitydr.api.domain;
 
 import jakarta.persistence.*;
-import lombok.*;
-import org.hibernate.annotations.ColumnDefault;
-import org.hibernate.annotations.DynamicInsert;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
-/** 공지사항 */
+import java.time.LocalDateTime;
+
 @Entity
 @Getter
-@Table(name = "notice")
-@DynamicInsert
+@Table(name = "dr_notice")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Notice extends BaseEntity {
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "notice_id")
+    @Column(name = "id")
     private Long noticeId;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "site_uuid", nullable = false)
+    @JoinColumn(name = "place_id", nullable = false)
     private Site site;
 
     @Column(name = "title", length = 100, nullable = false)
     private String title;
 
-    @Column(name = "cntn", columnDefinition = "text")
+    @Column(name = "content", columnDefinition = "text")
     private String content;
 
-    @Column(name = "del_flag", nullable = false)
-    @ColumnDefault("false")
-    private Boolean delFlag;
+    @Column(name = "deleted_at")
+    private LocalDateTime delDateTime;
 
     @Builder
     public Notice(Site site, String title, String content) {
         this.site = site;
         this.title = title;
         this.content = content;
-        this.delFlag = false;
     }
 
     public void update(String title, String content) {
@@ -44,8 +43,7 @@ public class Notice extends BaseEntity {
         this.content = content;
     }
 
-    /** 삭제: 목록에서만 뺀다 */
     public void delete() {
-        this.delFlag = true;
+        this.delDateTime = LocalDateTime.now();
     }
 }

@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 공통코드 이름 조회 */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -26,7 +25,8 @@ public class CommonCodeService {
         return names;
     }
 
+    /** typeCode 는 코드 묶음 이름(CommCd.Typ) */
     public List<CommonCode> codes(String typeCode) {
-        return commonCodeRepository.findAllByCommonTypCode_CommTypCdOrderBySortIndexAsc(typeCode);
+        return commonCodeRepository.findAllByTypeCodeOrderBySortIndexAsc(typeCode);
     }
 }

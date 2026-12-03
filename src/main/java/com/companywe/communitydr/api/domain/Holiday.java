@@ -1,14 +1,16 @@
 package com.companywe.communitydr.api.domain;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
 
-/** 공휴일. 발령 가능일과 기준부하 참고일 판정에 쓴다 */
+/** 캠페인을 발령할 수 있는 날인지 판정하는 데 쓴다 */
 @Entity
 @Getter
-@Table(name = "holiday")
+@Table(name = "dr_holiday")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Holiday {
 

@@ -12,7 +12,7 @@ public final class HashUtil {
     private static final String TEMP_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    /** 화면이 보내는 비밀번호는 MD5 hex(32자)다. 그 모양이 맞는지 확인한다. */
+    /** 화면이 보내는 비밀번호는 MD5 hex(32자)다 */
     public static boolean isMd5Hex(String value) {
         return value != null && MD5_HEX.matcher(value).matches();
     }
@@ -29,7 +29,7 @@ public final class HashUtil {
         }
     }
 
-    /** 임시 비밀번호 (헷갈리는 글자 0, O, 1, l, I 는 뺀다) */
+    /** 헷갈리는 글자 0, O, 1, l, I 는 뺀다 */
     public static String randomPassword(int length) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < length; i++) sb.append(TEMP_CHARS.charAt(RANDOM.nextInt(TEMP_CHARS.length())));

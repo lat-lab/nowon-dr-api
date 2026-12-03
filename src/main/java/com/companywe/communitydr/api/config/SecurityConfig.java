@@ -19,8 +19,8 @@ import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
 @RequiredArgsConstructor
-@EnableWebSecurity // 스프링 security 지원을 가능하게 함
-@EnableMethodSecurity(securedEnabled = true) // @Secured 어노테이션 활성화
+@EnableWebSecurity
+@EnableMethodSecurity(securedEnabled = true)
 public class SecurityConfig {
     private final JwtUtil jwtUtil;
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
@@ -48,9 +48,7 @@ public class SecurityConfig {
 
                 .and()
                 .authorizeHttpRequests()
-                // 토큰 없이 부를 수 있는 주소는 JwtFilter.PERMIT_ALL 한 곳에서 관리한다
                 .requestMatchers(JwtFilter.PERMIT_ALL).permitAll()
-                // 참여자용은 참여자만, 운영자용은 운영자만 부를 수 있다
                 .requestMatchers("/app/**").hasRole(PermissionCd.MEMBER.name())
                 .requestMatchers("/admin/**").hasAnyRole(PermissionCd.SYSTEM_ADMIN.name(), PermissionCd.BUILDING_ADMIN.name())
                 .anyRequest().authenticated()

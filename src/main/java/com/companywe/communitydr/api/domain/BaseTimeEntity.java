@@ -16,10 +16,10 @@ import java.time.LocalDateTime;
 public abstract class BaseTimeEntity {
 
     @CreatedDate
-    @Column(name = "crt_dtm", updatable = false)
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime crtDateTime;
 
     @LastModifiedDate
-    @Column(name = "upt_dtm")
+    @Column(name = "updated_at")
     private LocalDateTime uptDateTime;
 }

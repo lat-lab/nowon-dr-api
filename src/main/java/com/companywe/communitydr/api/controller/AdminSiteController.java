@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 운영자: 기타 (REQ-17-01) - 건물 기본 정보, 문의, 공지사항 추가·수정·삭제 */
+/** 운영자: 기타 (REQ-17-01) - 건물 기본 정보, 문의, 공지사항 */
 @RestController
 @RequestMapping("/admin")
 @RequiredArgsConstructor
