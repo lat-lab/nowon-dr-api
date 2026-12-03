@@ -19,20 +19,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminCreditController {
     private final AdminCreditService adminCreditService;
 
-    /** 합계, 정산 예정(전부), 적립 내역(페이지) */
     @GetMapping
     public ResponseEntity getCredits(@RequestParam(defaultValue = "0") int page,
                                      @RequestParam(defaultValue = "10") int limit) {
         return ResponseUtil.SUCCESS(adminCreditService.getCredits(PageParam.of(page, limit)));
     }
 
-    /** 정산 확정: 정산 중 → 지급 대기 */
+    /** 정산 중 → 지급 대기 */
     @PutMapping("/confirm")
     public ResponseEntity confirm() {
         return ResponseUtil.SUCCESS(adminCreditService.confirm());
     }
 
-    /** 지급 처리: 지급 대기 → 지급 완료 */
+    /** 지급 대기 → 지급 완료 */
     @PutMapping("/{creditId}/pay")
     public ResponseEntity pay(@PathVariable Long creditId) {
         return ResponseUtil.SUCCESS(adminCreditService.pay(creditId));

@@ -21,10 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * 운영자 크레딧 관리 (REQ-13-01).
- *   정산 중 → (정산 확정) → 지급 대기 → (지급 처리) → 지급 완료
- */
+/** 운영자 크레딧 관리 (REQ-13-01): 정산 중 → (정산 확정) → 지급 대기 → (지급 처리) → 지급 완료 */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -42,7 +39,11 @@ public class AdminCreditService {
         Site site = operatorSiteService.getSite();
         UUID siteUuid = site.getSiteUuid();
         SiteDrConfig config = siteDrConfigRepository.findById(siteUuid).orElse(null);
-        AdminCreditDto.TotalDto total = getTotal(siteUuid);
+        Map<String, Long> sums = adminCreditQueryRepository.sumByStatus(siteUuid);
+        long paid = sums.getOrDefault(CommCd.CrdtStat.PAID, 0L);
+        long waiting = sums.getOrDefault(CommCd.CrdtStat.WAITING, 0L);
+        long settlingSum = sums.getOrDefault(CommCd.CrdtStat.SETTLING, 0L);
+        Long budget = config == null ? null : config.getBudgetCredit();
 
         List<AdminCreditDto.ItemDto> settling = adminCreditQueryRepository.findAll(siteUuid, SETTLING, null, null);
         List<AdminCreditDto.ItemDto> history = adminCreditQueryRepository.findAll(
@@ -51,9 +52,11 @@ public class AdminCreditService {
         fillNames(history);
 
         return AdminCreditDto.builder()
-                .budgetCredit(config == null ? null : config.getBudgetCredit())
-                .paidAmount(total.getPaidAmount())
-                .settlingAmount(total.getSettlingAmount())
+                .budgetCredit(budget)
+                .paidAmount(paid)
+                .settlingAmount(settlingSum)
+                .waitingAmount(waiting)
+                .remainingBudget(budget == null ? null : budget - paid - waiting - settlingSum)
                 .settling(settling)
                 .history(new PagingResponseDto<>(history, adminCreditQueryRepository.count(siteUuid, CONFIRMED)))
                 .build();
@@ -67,7 +70,7 @@ public class AdminCreditService {
                 sums.getOrDefault(CommCd.CrdtStat.SETTLING, 0L));
     }
 
-    /** 지급 처리: 관리비 차감 또는 입금을 마친 뒤 운영자가 누른다. 지급 대기인 것만 처리된다 */
+    /** 관리비 차감 또는 입금을 마친 뒤 운영자가 누른다. 지급 대기인 것만 처리된다 */
     @Transactional
     public AdminCreditDto.ItemDto pay(Long creditId) {
         UUID siteUuid = operatorSiteService.getSite().getSiteUuid();
@@ -84,7 +87,6 @@ public class AdminCreditService {
         return item;
     }
 
-    /** 정산 확정: 정산 중인 크레딧을 모두 지급 대기로 넘긴다 */
     @Transactional
     public AdminCreditDto.ConfirmResultDto confirm() {
         UUID siteUuid = operatorSiteService.getSite().getSiteUuid();
@@ -95,9 +97,8 @@ public class AdminCreditService {
     }
 
     private void fillNames(List<AdminCreditDto.ItemDto> items) {
-        Map<String, String> typeNames = commonCodeService.names("CRDT_TYP");
-        Map<String, String> statusNames = commonCodeService.names("CRDT_STAT");
-        // ItemDto 는 조회 결과를 그대로 담으므로 이름만 뒤에 채운다
+        Map<String, String> typeNames = commonCodeService.names(CommCd.Typ.CREDIT_TYPE);
+        Map<String, String> statusNames = commonCodeService.names(CommCd.Typ.CREDIT_STATUS);
         for (int i = 0; i < items.size(); i++) {
             AdminCreditDto.ItemDto item = items.get(i);
             item.setNames(typeNames.getOrDefault(item.getCreditTypeCode(), item.getCreditTypeCode()),
