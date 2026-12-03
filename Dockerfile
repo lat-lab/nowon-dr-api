@@ -22,6 +22,8 @@ FROM eclipse-temurin:17-jre
 
 ENV TZ=Asia/Seoul
 WORKDIR /app
+# 서버의 run.sh 가 이 표시가 붙은 예전 이미지만 골라 지운다 (다른 서비스의 이미지는 건드리지 않는다)
+LABEL app="nowon-dr"
 
 COPY --from=builder /build/build/libs/*-SNAPSHOT.jar ./app.jar
 

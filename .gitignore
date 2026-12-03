@@ -17,3 +17,9 @@ out/
 ### VS Code ###
 .vscode/
 bin/
+
+# 서버에서 직접 입력하는 파일 (저장소에 올리지 않는다)
+.env
+run.sh
+
+.DS_Store

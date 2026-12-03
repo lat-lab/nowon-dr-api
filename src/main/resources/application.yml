@@ -10,7 +10,7 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      # 테이블은 db/init 의 SQL 로만 만든다. 서버는 엔티티와 테이블이 맞는지만 확인한다.
+      # 테이블은 저장소 밖 ops/db/dr 의 SQL 로만 만든다. 서버는 엔티티와 테이블이 맞는지만 확인한다.
       ddl-auto: validate
     properties:
       hibernate:
@@ -18,10 +18,18 @@ spring:
           time_zone: Asia/Seoul
         format_sql: true
         default_batch_fetch_size: 100
+  servlet:
+    multipart:
+      # 사전 등록 명단 엑셀 올리기 (2,000줄이면 수백 KB)
+      max-file-size: 5MB
+      max-request-size: 5MB
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      # 다른 서비스와 같은 Redis 를 쓸 때 DB 번호로 나눈다 (운영 서버는 기존 redis 를 함께 쓴다)
+      database: ${REDIS_DB:0}
+      password: ${REDIS_PASSWORD:}
   task:
     scheduling:
       # 스케줄러 작업이 서로 기다리지 않도록 동시에 돌린다 (수집이 멈춰도 집계·상태 전환은 계속)
@@ -42,30 +50,44 @@ jwt:
 
 cdr:
   scheduler:
-    # 스케줄러(수집, 집계, 파티션)를 이 서버에서 돌릴지. 배치용으로 따로 띄울 때 화면 응답용 서버는 false
+    # 스케줄러(수집, 집계, 캠페인)를 이 서버에서 돌릴지. 배치용으로 따로 띄울 때 화면 응답용 서버는 false
     enabled: ${SCHEDULER_ENABLED:true}
   meter:
-    # sample: 예시 값 생성기 / api: 계측 회사 API (규격을 받은 뒤 구현을 추가한다)
-    client: ${METER_CLIENT:sample}
-    api-url: ${METER_API_URL:}
-    api-key: ${METER_API_KEY:}
+    # 나오디지탈 계측 API 의 주소·서비스 ID·비밀키는 환경변수 NAO_API_URL, NAO_SERVICE_ID, NAO_SECRET_KEY 로 받는다.
+    # 서비스 ID 나 비밀키가 비어 있으면 수집하지 않는다.
     collect-interval-ms: ${METER_COLLECT_INTERVAL_MS:60000}
-    initial-lookback-minutes: 60
+    # 한 번도 받은 적 없는 계측기는 이만큼 전부터 받는다 (분). 7일
+    initial-lookback-minutes: 10080
     max-catchup-minutes: 1440
-    # 예시 값 생성기 전용: 캠페인 시간에 참여 세대 하나당 낮추는 수요전력 (kW)
-    sample-reduction-kw-per-household: 2.0
-  # 거주자 명단 전화번호 암호화 키 (base64, 32바이트)
+    # 빠진 1분 값 보충. 정산(02:00) 전에 끝나도록 01:30 에 돈다
+    backfill-cron: ${METER_BACKFILL_CRON:0 30 1 * * *}
+  # 캠페인 정산: 끝난 다음 날 02:00 (검증할 때만 바꿔서 띄운다)
+  settle-cron: ${SETTLE_CRON:0 0 2 * * *}
+  # 기준 구간·캠페인 구간에 1분 값이 이 비율 이상 들어와야 정산한다. 모자라면 다음 날 보충 수집 뒤 다시 본다
+  settle-min-coverage: 0.8
+  # 계측값이 모자란 캠페인을 다시 보는 기간 (끝난 날부터, 일). 지나면 "계측값 부족"으로 마감한다. 보충 수집 기간(7일)에 맞춘다
+  settle-wait-days: 7
+  # 사전 등록 명단 전화번호 암호화 키 (base64, 32바이트)
   enc-key: ${ENC_KEY}
-  credit:
-    # 고정 적립금 (원). 0 이면 적립하지 않는다
-    signup: ${SIGNUP_CREDIT:1000}
-    first: ${FIRST_CREDIT:1000}
-    streak: ${STREAK_CREDIT:1000}
-  event:
-    # 캠페인이 끝난 뒤 정산까지 기다리는 시간 (초). 마지막 1분의 계측값이 들어온 뒤 정산한다
-    settle-delay-seconds: 90
+  # 카카오톡 알림 = NHN Cloud 알림톡. 앱키·시크릿 키·발신 프로필 키를 받으면 .env 에 넣는다.
+  # 셋 중 하나라도 비어 있으면 보내지 않고 발송 이력에 "미발송"으로 남긴다
+  alimtalk:
+    api-url: ${NHN_ALIMTALK_API_URL:https://kakaotalk-bizmessage.api.nhncloudservice.com}
+    app-key: ${NHN_ALIMTALK_APP_KEY:}
+    secret-key: ${NHN_ALIMTALK_SECRET_KEY:}
+    sender-key: ${NHN_ALIMTALK_SENDER_KEY:}
+    # 알림 종류별 템플릿 코드. NHN Cloud 콘솔에 등록한 코드와 같아야 한다
+    template:
+      planned: CDR_PLANNED
+      start: CDR_START
+      join: CDR_JOIN
+      urge: CDR_URGE
+      end: CDR_END
+      cancel: CDR_CANCEL
 
 # 카카오 로그인: 키를 받으면 .env 의 KAKAO_REST_API_KEY, KAKAO_REDIRECT_URI 에 넣는다
 kakao:
   rest-api-key: ${KAKAO_REST_API_KEY:}
   redirect-uri: ${KAKAO_REDIRECT_URI:}
+  # [앱] > [플랫폼 키] > [REST API 키] > [클라이언트 시크릿]. 시크릿을 끈 앱이면 비워 둔다
+  client-secret: ${KAKAO_CLIENT_SECRET:}
