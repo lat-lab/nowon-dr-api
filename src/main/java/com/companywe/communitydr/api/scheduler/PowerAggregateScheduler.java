@@ -17,27 +17,24 @@ import java.time.LocalDateTime;
 public class PowerAggregateScheduler {
     private final PowerAggregateService powerAggregateService;
 
-    /**
-     * 15분 집계. 매분 10초에 확인하고, 끝난 구간 중 아직 집계하지 않은 것을 채운다.
-     * (13:00~13:15 구간은 13:15:10 에 집계된다)
-     */
+    /** 아직 집계하지 않은 구간을 채운다. 15분 수요전력은 5분 값 3개가 모두 들어온 뒤에 생긴다 (13:00~13:15 구간은 13:16:10 무렵) */
     @Scheduled(cron = "10 * * * * *", zone = "Asia/Seoul")
     public void aggregate15min() {
         try {
             powerAggregateService.aggregate15min(LocalDateTime.now());
         } catch (Exception e) {
-            log.error("[aggregate] 15분 집계 실패: {}", e.getMessage(), e);
+            log.error("[aggregate] 5분·15분 집계 실패: {}", e.getMessage(), e);
         }
     }
 
-    /** 일별 집계. 매일 00:05 에 어제까지 빠진 날을 채운다 (전날 마지막 15분 구간이 집계된 뒤) */
+    /** 지난 며칠의 일·월 피크를 다시 계산한다 (늦게 채워진 값 반영) */
     @Scheduled(cron = "0 5 0 * * *", zone = "Asia/Seoul")
     public void aggregateDaily() {
         try {
             int days = powerAggregateService.aggregateDailyCatchUp(LocalDate.now());
-            log.info("[aggregate] 일별 집계 {}일", days);
+            log.info("[aggregate] 피크 보정 {}일", days);
         } catch (Exception e) {
-            log.error("[aggregate] 일별 집계 실패: {}", e.getMessage(), e);
+            log.error("[aggregate] 피크 보정 실패: {}", e.getMessage(), e);
         }
     }
 }

@@ -5,15 +5,10 @@ import com.companywe.communitydr.api.dto.PowerStatusDto;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * 누진 구간 계산 (단지 합계 기준).
- * 이번 달 단지 합계 사용량을 세대 수로 나눈 세대당 평균이 요금표의 어느 구간에 있는지 찾는다.
- * 구간의 경계는 "초과"로 본다. (200kWh 까지 1구간, 200kWh 초과 2구간, 400kWh 초과 3구간)
- */
+/** 누진 구간: 이번 달 단지 합계 ÷ 세대 수(세대당 평균)가 드는 구간. 경계는 "초과"로 본다(200kWh 까지 1구간) */
 public final class ProgressiveCalculator {
     private ProgressiveCalculator() {}
 
-    /** 요금표 한 구간 */
     public record Tier(int tierNo, int startKwh, Integer endKwh, int baseCharge, double unitPrice) {
     }
 

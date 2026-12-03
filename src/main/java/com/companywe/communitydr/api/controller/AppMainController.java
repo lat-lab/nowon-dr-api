@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 참여자 메인 (REQ-02-01). /app 아래는 참여자만 부를 수 있다 */
+/** 참여자 메인 (REQ-02-01) */
 @RestController
 @RequestMapping("/app/main")
 @RequiredArgsConstructor

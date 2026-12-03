@@ -8,7 +8,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 누진 구간 (단지 합계 기준): 단지 합계 ÷ 세대 수 = 세대당 평균 → 요금표 구간 */
 class ProgressiveCalculatorTest {
     // 한전 주택용 저압, 기타계절
     private static final List<Tier> OTHER = List.of(
@@ -30,7 +29,6 @@ class ProgressiveCalculatorTest {
         assertEquals(88.0, result.getRemainKwh());
         assertEquals(200, result.getTierStartKwh());
         assertEquals(400, result.getNextTierStartKwh());
-        // 3구간 진입 시 요금 안내: 기본요금 1,600원 → 7,300원(+5,700원), 전력량 요금 214.6원 → 307.3원(+92.7원)
         assertEquals(1600, result.getBaseCharge());
         assertEquals(7300, result.getNextBaseCharge());
         assertEquals(5700, result.getBaseChargeDiff());
