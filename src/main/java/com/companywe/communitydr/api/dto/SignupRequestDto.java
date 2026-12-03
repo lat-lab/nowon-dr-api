@@ -6,7 +6,7 @@ import lombok.Setter;
 
 import java.util.List;
 
-/** 회원가입 요청. pwd 는 MD5 hex */
+/** pwd 는 MD5 hex */
 @Getter
 @Setter
 @NoArgsConstructor
@@ -18,6 +18,7 @@ public class SignupRequestDto {
     private String siteUuid;
     private String dong;
     private String ho;
-    private String ageGroupCode;
+    /** "2001-03-15" 형식 */
+    private String birthDate;
     private List<Long> agreedTermsIds;
 }

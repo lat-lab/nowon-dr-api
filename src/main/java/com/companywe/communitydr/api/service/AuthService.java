@@ -2,7 +2,8 @@ package com.companywe.communitydr.api.service;
 
 import com.companywe.communitydr.api.constant.CommCd;
 import com.companywe.communitydr.api.constant.PermissionCd;
-import com.companywe.communitydr.api.domain.Household;
+import com.companywe.communitydr.api.domain.Resident;
+import com.companywe.communitydr.api.domain.Section;
 import com.companywe.communitydr.api.domain.Site;
 import com.companywe.communitydr.api.domain.UserAccessLog;
 import com.companywe.communitydr.api.domain.Users;
@@ -16,10 +17,9 @@ import com.companywe.communitydr.api.error.exception.AuthException;
 import com.companywe.communitydr.api.error.exception.CommonException;
 import com.companywe.communitydr.api.error.exception.PermissionException;
 import com.companywe.communitydr.api.error.exception.UserException;
-import com.companywe.communitydr.api.repository.HouseholdRepository;
+import com.companywe.communitydr.api.repository.ResidentRepository;
 import com.companywe.communitydr.api.repository.UserAccessLogRepository;
 import com.companywe.communitydr.api.repository.UsersRepository;
-import com.companywe.communitydr.api.repository.UsersSiteGroupRepository;
 import com.companywe.communitydr.api.util.AuthenticationUtil;
 import com.companywe.communitydr.api.util.HashUtil;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,8 +29,6 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -39,17 +37,13 @@ public class AuthService {
     private static final String LOGIN_TYPE_ADMIN = "ADMIN";
 
     private final UsersRepository usersRepository;
-    private final HouseholdRepository householdRepository;
-    private final UsersSiteGroupRepository usersSiteGroupRepository;
+    private final ResidentRepository residentRepository;
     private final UserAccessLogRepository userAccessLogRepository;
     private final BCryptPasswordEncoder passwordEncoder;
     private final TokenService tokenService;
+    private final OperatorSiteService operatorSiteService;
 
-    /**
-     * 로그인. 비밀번호는 화면이 MD5 로 바꿔 보낸 값을 BCrypt 해시와 대조한다.
-     * 아이디가 없거나, 비밀번호가 틀리거나, 다른 화면의 계정(참여자가 운영자 화면에서 로그인 등)이면
-     * 모두 같은 오류를 돌려준다.
-     */
+    /** 비밀번호는 화면이 MD5 로 바꿔 보낸 값을 BCrypt 해시와 대조한다. 확인 중·반려된 주민도 로그인은 된다(확인 중 화면을 보여 주려고) */
     @Transactional
     public TokenResponseDto login(LoginRequestDto request, HttpServletRequest httpRequest) {
         if (isBlank(request.getUserId()) || isBlank(request.getPwd())) {
@@ -57,9 +51,9 @@ public class AuthService {
             throw new AuthException(ErrorCode.INVALID_PASSWD);
         }
 
-        // 실패 이유는 화면에는 알려 주지 않고 서버 로그에만 남긴다 (비밀번호는 남기지 않는다)
+        // 실패 이유가 무엇이든 화면에는 같은 오류를 주고 서버 로그에만 남긴다 (비밀번호는 남기지 않는다)
         String userId = request.getUserId().trim();
-        Users user = usersRepository.findByUserIdAndDelFlagFalse(userId).orElse(null);
+        Users user = usersRepository.findByUserIdAndDelDateTimeIsNull(userId).orElse(null);
         if (user == null) {
             log.warn("[login] 실패: 없는 아이디 (userId={}, loginType={})", userId, request.getLoginType());
             throw new AuthException(ErrorCode.INVALID_PASSWD);
@@ -71,7 +65,7 @@ public class AuthService {
             throw new AuthException(ErrorCode.INVALID_PASSWD);
         }
 
-        boolean isMember = PermissionCd.MEMBER.getId().equals(user.getPermission().getPermissionId());
+        boolean isMember = user.isMember();
         boolean isAdminScreen = LOGIN_TYPE_ADMIN.equalsIgnoreCase(request.getLoginType());
         if (isMember == isAdminScreen) {
             log.warn("[login] 실패: 다른 화면의 계정 (userId={}, loginType={})", userId, request.getLoginType());
@@ -83,7 +77,7 @@ public class AuthService {
         return tokenService.issue(user);
     }
 
-    /** 토큰 재발급. 요청의 Authorization 에는 리프레시 토큰이 들어 있다(JwtFilter 가 검증). */
+    /** 요청의 Authorization 에는 리프레시 토큰이 들어 있다(JwtFilter 가 검증) */
     @Transactional
     public TokenResponseDto reissue() {
         return tokenService.issue(getLoginUser());
@@ -98,41 +92,32 @@ public class AuthService {
 
     public UserInfoResponseDto getUserInfo() {
         Users user = getLoginUser();
-        Long permissionId = user.getPermission().getPermissionId();
-
-        String siteUuid = null, siteName = null, dong = null, ho = null;
-        if (PermissionCd.MEMBER.getId().equals(permissionId)) {
-            Household household = householdRepository.findByUser_UserUuid(user.getUserUuid()).orElse(null);
-            if (household != null) {
-                siteUuid = household.getSite().getSiteUuid().toString();
-                siteName = household.getSite().getSiteName();
-                dong = household.getDong();
-                ho = household.getHo();
-            }
-        } else {
-            List<Site> sites = usersSiteGroupRepository.findSitesByUserUuid(user.getUserUuid());
-            if (!sites.isEmpty()) {
-                siteUuid = sites.get(0).getSiteUuid().toString();
-                siteName = sites.get(0).getSiteName();
-            }
+        PermissionCd permission = user.getPermissionCd();
+        Section section = user.getSection();
+        Site site = user.getSite();
+        // 통합 운영자는 맡은 건물이 따로 없어, 운영자 화면이 보여 주는 건물(첫 번째)을 알려 준다
+        if (site == null && !user.isMember()) {
+            site = operatorSiteService.getSites().stream().findFirst().orElse(null);
         }
 
         return UserInfoResponseDto.builder()
                 .userUuid(user.getUserUuid().toString())
                 .userId(user.getUserId())
                 .userName(user.getUserName())
-                .permissionId(permissionId)
-                .permissionName(user.getPermission().getPermissionName())
+                .permissionId(permission == null ? null : permission.getId())
+                .permissionName(permission == null ? null : permission.name())
                 .loginTypeCode(user.getLoginTypeCode())
                 .notiUseFlag(user.getNotiUseFlag())
-                .siteUuid(siteUuid)
-                .siteName(siteName)
-                .dong(dong)
-                .ho(ho)
+                .siteUuid(site == null ? null : site.getSiteUuid().toString())
+                .siteName(site == null ? null : site.getSiteName())
+                .dong(section == null ? null : section.getDong())
+                .ho(section == null ? null : section.getHo())
+                .statusCode(user.getStatusCode())
+                .joinRouteCode(user.getJoinRouteCode())
+                .rejectReason(user.getRejectReason())
                 .build();
     }
 
-    /** 비밀번호 변경: 기존 비밀번호가 맞아야 한다. */
     @Transactional
     public void changePassword(PasswordChangeRequestDto request) {
         if (!HashUtil.isMd5Hex(request.getNewPwd())) {
@@ -146,14 +131,11 @@ public class AuthService {
         user.updatePwd(passwordEncoder.encode(request.getNewPwd().toLowerCase()));
     }
 
-    /**
-     * 회원 탈퇴(참여자만). 세대와의 연결을 끊어 그 세대가 다시 가입할 수 있게 한다.
-     * 크레딧과 참여 내역은 지우지 않는다.
-     */
+    /** 참여자만. 명단 줄과의 연결을 끊어 다시 가입할 수 있게 한다. 크레딧과 참여 내역은 세대에 남는다 */
     @Transactional
     public void withdraw(WithdrawRequestDto request, HttpServletRequest httpRequest) {
         Users user = getLoginUser();
-        if (!PermissionCd.MEMBER.getId().equals(user.getPermission().getPermissionId())) {
+        if (!user.isMember()) {
             throw new PermissionException(ErrorCode.NOT_GRANTED_PERMISSION);
         }
         if (user.getPwd() != null
@@ -162,13 +144,13 @@ public class AuthService {
         }
 
         saveAccessLog(user, CommCd.AcesAct.WITHDRAW, httpRequest);
-        householdRepository.findByUser_UserUuid(user.getUserUuid()).ifPresent(Household::leave);
+        residentRepository.findAllByUser_UserUuid(user.getUserUuid()).forEach(Resident::unlink);
         tokenService.revoke(user);
         user.withdraw();
     }
 
     private Users getLoginUser() {
-        return usersRepository.findByUserUuidAndDelFlagFalse(AuthenticationUtil.getUserUuid())
+        return usersRepository.findByUserUuidAndDelDateTimeIsNull(AuthenticationUtil.getUserUuid())
                 .orElseThrow(() -> new UserException(ErrorCode.NOT_FOUND_USER));
     }
 
@@ -180,10 +162,10 @@ public class AuthService {
                 .urlMethod(httpRequest.getMethod())
                 .acesActCd(action)
                 .ip(ip.length() > 45 ? ip.substring(0, 45) : ip)
+                .userUuid(user.getUserUuid())
                 .userId(user.getUserId())
                 .userName(user.getUserName())
-                .pId(user.getPermission().getPermissionId())
-                .pName(user.getPermission().getPermissionName())
+                .role(user.getRole())
                 .build());
     }
 

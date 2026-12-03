@@ -12,13 +12,13 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class TokenService {
+
     private final JwtUtil jwtUtil;
 
     public TokenResponseDto issue(Users user) {
         String userUuid = user.getUserUuid().toString();
-        JwtPrincipal principal = new JwtPrincipal(userUuid, user.getUserId(), user.getPermission().getPermissionId());
+        JwtPrincipal principal = new JwtPrincipal(userUuid, user.getUserId(), user.getPermissionCd().getId());
         UserAuthentication authentication = new UserAuthentication(principal, null);
-
         return TokenResponseDto.builder()
                 .accessToken(jwtUtil.createToken(authentication, userUuid))
                 .refreshToken(jwtUtil.createRefreshToken(authentication, userUuid))

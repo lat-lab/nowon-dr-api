@@ -6,7 +6,6 @@ import lombok.Getter;
 
 import java.time.LocalDate;
 
-/** 약관 내용 */
 @Getter
 @Builder
 @AllArgsConstructor

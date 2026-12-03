@@ -6,13 +6,11 @@ import lombok.Getter;
 
 import java.util.List;
 
-/** 가입 화면에 필요한 선택 목록 */
 @Getter
 @Builder
 @AllArgsConstructor
 public class SignupOptionsResponseDto {
     private List<SiteDto> sites;
-    private List<CodeDto> ageGroups;
     private List<TermsDto> terms;
 
     @Getter
@@ -20,13 +18,6 @@ public class SignupOptionsResponseDto {
     public static class SiteDto {
         private String siteUuid;
         private String siteName;
-    }
-
-    @Getter
-    @AllArgsConstructor
-    public static class CodeDto {
-        private String code;
-        private String name;
     }
 
     @Getter

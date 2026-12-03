@@ -6,6 +6,7 @@ import com.companywe.communitydr.api.dto.KakaoConfigResponseDto;
 import com.companywe.communitydr.api.dto.KakaoLoginRequestDto;
 import com.companywe.communitydr.api.dto.KakaoLoginResponseDto;
 import com.companywe.communitydr.api.dto.KakaoSignupRequestDto;
+import com.companywe.communitydr.api.dto.SignupResponseDto;
 import com.companywe.communitydr.api.dto.TokenResponseDto;
 import com.companywe.communitydr.api.error.ErrorCode;
 import com.companywe.communitydr.api.error.exception.AuthException;
@@ -24,12 +25,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 카카오 로그인·회원가입 흐름.
- * 카카오와 실제로 통신하는 부분은 KakaoClient 뒤에 있고, 지금은 "준비 중"으로 답하는 구현이 연결되어 있다.
- *
- * 1) login(code): 카카오 정보를 받아, 이미 가입한 계정이면 토큰을 주고
- *    아니면 받은 정보를 10분 동안 보관한 뒤 가입용 임시 토큰을 준다.
- * 2) signup: 임시 토큰 + 동·호수를 받아 명단과 대조(이름·전화번호는 카카오에서 받은 값)하고 가입시킨다.
+ * 카카오 로그인·회원가입. login 은 가입한 계정이면 토큰을, 아니면 카카오에서 받은 정보를 10분 보관하고 가입용 임시 토큰을 준다.
+ * signup 은 임시 토큰 + 동·호수로 명단과 대조해 가입시킨다 (이름·전화번호는 카카오에서 받은 값).
  */
 @Service
 @RequiredArgsConstructor
@@ -64,7 +61,7 @@ public class KakaoAuthService {
 
         KakaoProfile profile = kakaoClient.getProfile(request.getCode());
 
-        Users user = usersRepository.findByKakaoIdAndDelFlagFalse(profile.getKakaoId()).orElse(null);
+        Users user = usersRepository.findByKakaoIdAndDelDateTimeIsNull(profile.getKakaoId()).orElse(null);
         if (user != null) {
             user.updateLastLoginDateTime();
             TokenResponseDto token = tokenService.issue(user);
@@ -86,7 +83,7 @@ public class KakaoAuthService {
     }
 
     @Transactional
-    public TokenResponseDto signup(KakaoSignupRequestDto request) {
+    public SignupResponseDto signup(KakaoSignupRequestDto request) {
         if (!kakaoClient.isEnabled()) {
             throw new AuthException(ErrorCode.KAKAO_NOT_READY);
         }
@@ -110,10 +107,14 @@ public class KakaoAuthService {
 
         // 아이디는 카카오 이메일. 이메일을 받지 못했으면 카카오 회원번호로 만든다
         String userId = isBlank(profile.getEmail()) ? "kakao_" + profile.getKakaoId() : profile.getEmail().trim();
+        // 아이디·이메일 칸보다 긴 이메일은 저장할 수 없다
+        if (userId.length() > SignupService.USER_ID_MAX) {
+            throw new CommonException(ErrorCode.INVALID_PARAMETER);
+        }
 
         Users user = signupService.register(
                 siteUuid, request.getDong(), request.getHo(),
-                profile.getUserName(), MobileNumberCipher.normalize(profile.getMobileNumber()), request.getAgeGroupCode(),
+                profile.getUserName(), MobileNumberCipher.normalize(profile.getMobileNumber()), request.getBirthDate(),
                 request.getAgreedTermsIds(),
                 Set.of(CommCd.TermsTyp.SERVICE, CommCd.TermsTyp.PRIVACY, CommCd.TermsTyp.KAKAO),
                 Users.builder()
@@ -125,7 +126,13 @@ public class KakaoAuthService {
                         .nickName(profile.getNickName()));
 
         redisUtil.delValue(key);
-        return tokenService.issue(user);
+        TokenResponseDto token = tokenService.issue(user);
+        return SignupResponseDto.builder()
+                .accessToken(token.getAccessToken())
+                .refreshToken(token.getRefreshToken())
+                .statusCode(user.getStatusCode())
+                .joinRouteCode(user.getJoinRouteCode())
+                .build();
     }
 
     private String toJson(KakaoProfile profile) {

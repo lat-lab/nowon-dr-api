@@ -1,8 +1,11 @@
 package com.companywe.communitydr.api.service;
 
-import com.companywe.communitydr.api.domain.Household;
+import com.companywe.communitydr.api.domain.Resident;
+import com.companywe.communitydr.api.domain.Section;
 import com.companywe.communitydr.api.dto.HouseholdOptionsResponseDto;
-import com.companywe.communitydr.api.repository.HouseholdRepository;
+import com.companywe.communitydr.api.repository.ResidentRepository;
+import com.companywe.communitydr.api.repository.SectionRepository;
+import com.companywe.communitydr.api.repository.SiteDrConfigRepository;
 import com.companywe.communitydr.api.util.MobileNumberCipher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,18 +24,25 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class HouseholdService {
-    private final HouseholdRepository householdRepository;
+    private final SectionRepository sectionRepository;
+    private final SiteDrConfigRepository siteDrConfigRepository;
+    private final ResidentRepository residentRepository;
     private final MobileNumberCipher mobileNumberCipher;
 
-    /** 가입 화면의 동·호수 선택 목록. 이름과 전화번호는 내보내지 않는다. */
+    /** 가입 화면의 동·호 목록. 명단이 아니라 건물의 모든 세대에서 만든다(명단에 없는 사람도 가입 신청을 할 수 있다) */
     public HouseholdOptionsResponseDto getDongHoOptions(UUID siteUuid) {
-        List<Household> households = new ArrayList<>(householdRepository.findAllBySite_SiteUuidAndDelFlagFalse(siteUuid));
-        households.sort(Comparator.comparing((Household h) -> numberFirst(h.getDong()))
-                .thenComparing(h -> numberFirst(h.getHo())));
+        // 절전 캠페인을 하지 않는 건물의 동·호는 내보내지 않는다
+        if (!siteDrConfigRepository.existsById(siteUuid)) {
+            return HouseholdOptionsResponseDto.builder().dongs(List.of()).build();
+        }
+
+        List<Section> sections = new ArrayList<>(sectionRepository.findHouseholds(siteUuid));
+        sections.sort(Comparator.comparing((Section s) -> numberFirst(s.getDong()))
+                .thenComparing(s -> numberFirst(s.getHo())));
 
         Map<String, List<String>> byDong = new LinkedHashMap<>();
-        for (Household household : households) {
-            byDong.computeIfAbsent(household.getDong(), key -> new ArrayList<>()).add(household.getHo());
+        for (Section section : sections) {
+            byDong.computeIfAbsent(section.getDong(), key -> new ArrayList<>()).add(section.getHo());
         }
 
         List<HouseholdOptionsResponseDto.DongDto> dongs = new ArrayList<>();
@@ -40,21 +50,18 @@ public class HouseholdService {
         return HouseholdOptionsResponseDto.builder().dongs(dongs).build();
     }
 
-    /**
-     * 명단에 평문으로 들어 있는 전화번호를 암호화한다. 서버가 기동할 때 실행한다.
-     * (명단은 SQL 로 넣기 때문에 처음에는 평문이다)
-     */
+    /** 서버가 기동할 때 실행한다 (명단을 SQL 로 넣으면 전화번호가 평문이다) */
     @Transactional
     public int encryptPlainMobileNumbers() {
         int count = 0;
-        for (Household household : householdRepository.findAll()) {
-            String mobileNumber = household.getMobileNumber();
+        for (Resident resident : residentRepository.findAll()) {
+            String mobileNumber = resident.getMobileNumber();
             if (mobileNumber != null && !mobileNumber.isBlank() && !mobileNumberCipher.isEncrypted(mobileNumber)) {
-                household.updateMobileNumber(mobileNumberCipher.encrypt(mobileNumber));
+                resident.updateMobileNumber(mobileNumberCipher.encrypt(mobileNumber));
                 count++;
             }
         }
-        if (count > 0) log.info("[household] 명단 전화번호 {}건을 암호화했습니다.", count);
+        if (count > 0) log.info("[resident] 명단 전화번호 {}건을 암호화했습니다.", count);
         return count;
     }
 

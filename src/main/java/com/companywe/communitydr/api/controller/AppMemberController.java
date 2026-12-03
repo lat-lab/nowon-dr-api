@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 참여자: 크레딧(REQ-03-01), 설정·공지사항(REQ-04-01). /app 아래는 참여자만 부를 수 있다 */
+/** 참여자: 크레딧(REQ-03-01), 설정·공지사항(REQ-04-01) */
 @RestController
 @RequestMapping("/app")
 @RequiredArgsConstructor

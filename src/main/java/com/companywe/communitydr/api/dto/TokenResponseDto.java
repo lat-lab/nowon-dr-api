@@ -4,7 +4,6 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
-/** 로그인 토큰 */
 @Getter
 @Builder
 @AllArgsConstructor

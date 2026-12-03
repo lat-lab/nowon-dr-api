@@ -4,9 +4,11 @@ import com.companywe.communitydr.api.domain.Users;
 import com.companywe.communitydr.api.dto.KakaoLoginRequestDto;
 import com.companywe.communitydr.api.dto.KakaoLoginResponseDto;
 import com.companywe.communitydr.api.dto.KakaoSignupRequestDto;
+import com.companywe.communitydr.api.dto.SignupResponseDto;
 import com.companywe.communitydr.api.dto.TokenResponseDto;
 import com.companywe.communitydr.api.error.ErrorCode;
 import com.companywe.communitydr.api.error.exception.AuthException;
+import com.companywe.communitydr.api.error.exception.CommonException;
 import com.companywe.communitydr.api.kakao.KakaoClient;
 import com.companywe.communitydr.api.kakao.KakaoProfile;
 import com.companywe.communitydr.api.repository.UsersRepository;
@@ -23,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/** 카카오 로그인·가입 흐름. 카카오와의 통신은 가짜 KakaoClient 로 대신한다. */
 class KakaoAuthServiceTest {
     private static final String SITE = UUID.randomUUID().toString();
 
@@ -50,7 +51,7 @@ class KakaoAuthServiceTest {
         request.setSiteUuid(SITE);
         request.setDong("101");
         request.setHo("101");
-        request.setAgeGroupCode("40");
+        request.setBirthDate("1985-03-15");
         request.setAgreedTermsIds(List.of(1L, 2L, 3L));
         return request;
     }
@@ -73,7 +74,7 @@ class KakaoAuthServiceTest {
         Users user = mock(Users.class);
         when(kakaoClient.isEnabled()).thenReturn(true);
         when(kakaoClient.getProfile("code")).thenReturn(profile);
-        when(usersRepository.findByKakaoIdAndDelFlagFalse("990011")).thenReturn(Optional.of(user));
+        when(usersRepository.findByKakaoIdAndDelDateTimeIsNull("990011")).thenReturn(Optional.of(user));
         when(tokenService.issue(user)).thenReturn(TokenResponseDto.builder().accessToken("a").refreshToken("r").build());
 
         KakaoLoginResponseDto response = service.login(loginRequest("code"));
@@ -89,7 +90,7 @@ class KakaoAuthServiceTest {
     void 가입하지_않은_카카오_계정이면_받은_정보를_보관하고_가입용_토큰을_준다() {
         when(kakaoClient.isEnabled()).thenReturn(true);
         when(kakaoClient.getProfile("code")).thenReturn(profile);
-        when(usersRepository.findByKakaoIdAndDelFlagFalse("990011")).thenReturn(Optional.empty());
+        when(usersRepository.findByKakaoIdAndDelDateTimeIsNull("990011")).thenReturn(Optional.empty());
 
         KakaoLoginResponseDto response = service.login(loginRequest("code"));
 
@@ -103,17 +104,19 @@ class KakaoAuthServiceTest {
     @Test
     void 카카오_가입은_카카오에서_받은_이름과_전화번호로_명단을_대조한다() {
         Users created = mock(Users.class);
+        when(created.getStatusCode()).thenReturn("APPROVED");
+        when(created.getJoinRouteCode()).thenReturn("PRE_REGISTERED");
         when(kakaoClient.isEnabled()).thenReturn(true);
         when(redisUtil.getValue("kakao:signup:token")).thenReturn(
                 "{\"kakaoId\":\"990011\",\"userName\":\"홍길동\",\"email\":\"hong@kakao.com\",\"mobileNumber\":\"+82 10-1234-5678\",\"nickName\":\"길동이\"}");
         when(signupService.register(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(created);
         when(tokenService.issue(created)).thenReturn(TokenResponseDto.builder().accessToken("a").refreshToken("r").build());
 
-        TokenResponseDto token = service.signup(signupRequest("token"));
+        SignupResponseDto response = service.signup(signupRequest("token"));
 
         ArgumentCaptor<Users.UsersBuilder> builder = ArgumentCaptor.forClass(Users.UsersBuilder.class);
         verify(signupService).register(eq(UUID.fromString(SITE)), eq("101"), eq("101"),
-                eq("홍길동"), eq("01012345678"), eq("40"), eq(List.of(1L, 2L, 3L)),
+                eq("홍길동"), eq("01012345678"), eq("1985-03-15"), eq(List.of(1L, 2L, 3L)),
                 eq(Set.of("SERVICE", "PRIVACY", "KAKAO")), builder.capture());
         Users user = builder.getValue().build();
         assertEquals("hong@kakao.com", user.getUserId());
@@ -122,8 +125,42 @@ class KakaoAuthServiceTest {
         assertEquals("길동이", user.getNickName());
         assertNull(user.getPwd());
 
-        assertEquals("a", token.getAccessToken());
+        assertEquals("a", response.getAccessToken());
+        assertEquals("r", response.getRefreshToken());
+        assertEquals("APPROVED", response.getStatusCode());
+        assertEquals("PRE_REGISTERED", response.getJoinRouteCode());
         verify(redisUtil).delValue("kakao:signup:token");
+    }
+
+    @Test
+    void 명단과_맞지_않아_확인_중으로_가입돼도_토큰을_준다() {
+        Users created = mock(Users.class);
+        when(created.getStatusCode()).thenReturn("PENDING");
+        when(created.getJoinRouteCode()).thenReturn("OFFICE_APPROVED");
+        when(kakaoClient.isEnabled()).thenReturn(true);
+        when(redisUtil.getValue("kakao:signup:token")).thenReturn(
+                "{\"kakaoId\":\"990011\",\"userName\":\"홍길동\",\"email\":\"hong@kakao.com\",\"mobileNumber\":\"+82 10-1234-5678\",\"nickName\":\"길동이\"}");
+        when(signupService.register(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(created);
+        when(tokenService.issue(created)).thenReturn(TokenResponseDto.builder().accessToken("a").refreshToken("r").build());
+
+        SignupResponseDto response = service.signup(signupRequest("token"));
+
+        assertEquals("a", response.getAccessToken());
+        assertEquals("PENDING", response.getStatusCode());
+        assertEquals("OFFICE_APPROVED", response.getJoinRouteCode());
+        verify(redisUtil).delValue("kakao:signup:token");
+    }
+
+    @Test
+    void 이메일이_아이디_칸보다_길면_가입을_받지_않는다() {
+        String email = "a".repeat(41) + "@kakao.com"; // 51자
+        when(kakaoClient.isEnabled()).thenReturn(true);
+        when(redisUtil.getValue("kakao:signup:token")).thenReturn(
+                "{\"kakaoId\":\"990011\",\"userName\":\"홍길동\",\"email\":\"" + email + "\",\"mobileNumber\":\"+82 10-1234-5678\",\"nickName\":\"길동이\"}");
+
+        assertEquals(ErrorCode.INVALID_PARAMETER,
+                assertThrows(CommonException.class, () -> service.signup(signupRequest("token"))).getErrorCode());
+        verifyNoInteractions(signupService);
     }
 
     @Test

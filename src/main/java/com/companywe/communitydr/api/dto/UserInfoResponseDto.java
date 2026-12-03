@@ -4,7 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
-/** 로그인 사용자 정보. 운영자는 dong·ho 가 없다 */
+/** 운영자는 dong·ho·joinRouteCode 가 없다. 통합 운영자는 건물도 없다 */
 @Getter
 @Builder
 @AllArgsConstructor
@@ -20,4 +20,7 @@ public class UserInfoResponseDto {
     private String siteName;
     private String dong;
     private String ho;
+    private String statusCode;
+    private String joinRouteCode;
+    private String rejectReason;
 }

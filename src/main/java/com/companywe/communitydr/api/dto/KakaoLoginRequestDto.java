@@ -4,7 +4,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** 카카오 로그인 요청. code 는 카카오가 돌려준 인가 코드 */
+/** code 는 카카오가 돌려준 인가 코드 */
 @Getter
 @Setter
 @NoArgsConstructor

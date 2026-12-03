@@ -10,7 +10,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** 엑셀 내려받기: 제목 줄 + 내용 */
 class ExcelUtilTest {
 
     @Test
@@ -27,7 +26,7 @@ class ExcelUtilTest {
             assertEquals("홍길동", sheet.getRow(1).getCell(0).getStringCellValue());
             assertEquals(4699.0, sheet.getRow(1).getCell(2).getNumericCellValue());
             assertEquals("102동 102호", sheet.getRow(2).getCell(1).getStringCellValue());
-            assertEquals("", sheet.getRow(2).getCell(2).getStringCellValue()); // 미가입 세대의 크레딧은 빈 칸
+            assertEquals("", sheet.getRow(2).getCell(2).getStringCellValue());
         }
     }
 }

@@ -36,7 +36,6 @@ public class AuthController {
     private final HouseholdService householdService;
     private final KakaoAuthService kakaoAuthService;
 
-    // ----- 로그인 -----
     @PostMapping("/login")
     public ResponseEntity login(@RequestBody LoginRequestDto request, HttpServletRequest httpRequest) {
         return ResponseUtil.SUCCESS(authService.login(request, httpRequest));
@@ -58,7 +57,6 @@ public class AuthController {
         return ResponseUtil.SUCCESS(authService.getUserInfo());
     }
 
-    // ----- 회원가입 -----
     @GetMapping("/signup/options")
     public ResponseEntity getSignupOptions() {
         return ResponseUtil.SUCCESS(signupService.getOptions());
@@ -82,11 +80,9 @@ public class AuthController {
 
     @PostMapping("/signup")
     public ResponseEntity signup(@RequestBody SignupRequestDto request) {
-        signupService.signup(request);
-        return ResponseUtil.SUCCESS();
+        return ResponseUtil.SUCCESS(signupService.signup(request));
     }
 
-    // ----- 카카오 (받을 준비) -----
     @GetMapping("/kakao/config")
     public ResponseEntity getKakaoConfig() {
         return ResponseUtil.SUCCESS(kakaoAuthService.getConfig());
@@ -102,7 +98,6 @@ public class AuthController {
         return ResponseUtil.SUCCESS(kakaoAuthService.signup(request));
     }
 
-    // ----- 내 계정 -----
     @PutMapping("/password")
     public ResponseEntity changePassword(@RequestBody PasswordChangeRequestDto request) {
         authService.changePassword(request);

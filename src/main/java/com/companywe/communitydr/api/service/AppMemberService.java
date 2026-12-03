@@ -3,8 +3,9 @@ package com.companywe.communitydr.api.service;
 import com.companywe.communitydr.api.constant.CommCd;
 import com.companywe.communitydr.api.domain.CommonCode;
 import com.companywe.communitydr.api.domain.CreditHistory;
-import com.companywe.communitydr.api.domain.Household;
 import com.companywe.communitydr.api.domain.Notice;
+import com.companywe.communitydr.api.domain.Section;
+import com.companywe.communitydr.api.domain.Site;
 import com.companywe.communitydr.api.domain.SiteDrConfig;
 import com.companywe.communitydr.api.domain.Users;
 import com.companywe.communitydr.api.dto.CreditSummaryDto;
@@ -13,14 +14,10 @@ import com.companywe.communitydr.api.dto.NotificationRequestDto;
 import com.companywe.communitydr.api.dto.SettingsResponseDto;
 import com.companywe.communitydr.api.error.ErrorCode;
 import com.companywe.communitydr.api.error.exception.CommonException;
-import com.companywe.communitydr.api.error.exception.UserException;
 import com.companywe.communitydr.api.repository.CommonCodeRepository;
 import com.companywe.communitydr.api.repository.CreditHistoryRepository;
-import com.companywe.communitydr.api.repository.HouseholdRepository;
 import com.companywe.communitydr.api.repository.NoticeRepository;
 import com.companywe.communitydr.api.repository.SiteDrConfigRepository;
-import com.companywe.communitydr.api.repository.UsersRepository;
-import com.companywe.communitydr.api.util.AuthenticationUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,29 +33,23 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AppMemberService {
-    /** 이 일수 안에 올라온 공지는 NEW 로 표시한다 */
     private static final int NEW_NOTICE_DAYS = 7;
 
-    private final UsersRepository usersRepository;
-    private final HouseholdRepository householdRepository;
+    private final LoginUserService loginUserService;
     private final CreditHistoryRepository creditHistoryRepository;
     private final CommonCodeRepository commonCodeRepository;
     private final SiteDrConfigRepository siteDrConfigRepository;
     private final NoticeRepository noticeRepository;
+    private final SettlementService settlementService;
 
-    /**
-     * 크레딧 (REQ-03-01).
-     *   보유 크레딧 = 확정된 크레딧(지급 대기 + 지급 완료)의 합
-     *   정산 예정 = 정산 중인 크레딧
-     *   정산 후 보유 크레딧 = 보유 + 정산 중
-     */
+    /** 우리 세대의 크레딧 (REQ-03-01). 정산 중인 크레딧과 정산 전 캠페인의 예상 금액은 보유가 아니라 정산 예정으로 센다 */
     public CreditSummaryDto getCredits() {
-        UUID userUuid = AuthenticationUtil.getUserUuid();
-        Map<String, String> typeNames = codeNames("CRDT_TYP");
-        Map<String, String> statusNames = codeNames("CRDT_STAT");
+        UUID sectionUuid = loginUserService.getSection().getSectionUuid();
+        Map<String, String> typeNames = codeNames(CommCd.Typ.CREDIT_TYPE);
+        Map<String, String> statusNames = codeNames(CommCd.Typ.CREDIT_STATUS);
 
         List<CreditSummaryDto.ItemDto> items = creditHistoryRepository
-                .findAllByUser_UserUuidOrderByCreditDateDescCreditIdDesc(userUuid).stream()
+                .findAllBySection_SectionUuidOrderByCreditDateDescCreditIdDesc(sectionUuid).stream()
                 .map(credit -> toItem(credit, typeNames, statusNames))
                 .toList();
 
@@ -68,26 +59,33 @@ public class AppMemberService {
                 .filter(item -> !CommCd.CrdtStat.SETTLING.equals(item.getCreditStatusCode())).toList();
 
         int balance = history.stream().mapToInt(CreditSummaryDto.ItemDto::getCreditAmount).sum();
-        int pendingAmount = pending.stream().mapToInt(CreditSummaryDto.ItemDto::getCreditAmount).sum();
+        List<CreditSummaryDto.EstimateDto> estimates = settlementService.previewCredits(sectionUuid).stream()
+                .map(preview -> new CreditSummaryDto.EstimateDto(
+                        preview.eventId(), preview.eventDate(), preview.amount(), preview.reductionKw()))
+                .toList();
+        int pendingAmount = pending.stream().mapToInt(CreditSummaryDto.ItemDto::getCreditAmount).sum()
+                + estimates.stream().mapToInt(CreditSummaryDto.EstimateDto::getCreditAmount).sum();
         return CreditSummaryDto.builder()
                 .balance(balance)
                 .pendingAmount(pendingAmount)
                 .expectedBalance(balance + pendingAmount)
+                .estimates(estimates)
                 .pending(pending)
                 .history(history)
                 .build();
     }
 
-    /** 설정 (REQ-04-01): 로그인 사용자 정보, 알림 설정, 문의 정보 */
+    /** 설정 (REQ-04-01) */
     public SettingsResponseDto getSettings() {
-        Users user = getLoginUser();
-        Household household = getHousehold(user);
-        SiteDrConfig config = siteDrConfigRepository.findById(household.getSite().getSiteUuid()).orElse(null);
+        Users user = loginUserService.getUser();
+        Section section = loginUserService.getSection(user);
+        Site site = getSite(user);
+        SiteDrConfig config = siteDrConfigRepository.findById(site.getSiteUuid()).orElse(null);
         return SettingsResponseDto.builder()
                 .userName(user.getUserName())
-                .dong(household.getDong())
-                .ho(household.getHo())
-                .siteName(household.getSite().getSiteName())
+                .dong(section.getDong())
+                .ho(section.getHo())
+                .siteName(site.getSiteName())
                 .notiUseFlag(user.getNotiUseFlag())
                 .inquiryName(config == null ? null : config.getInquiryName())
                 .inquiryTel(config == null ? null : config.getInquiryTel())
@@ -101,14 +99,13 @@ public class AppMemberService {
         if (request == null || request.getNotiUseFlag() == null) {
             throw new CommonException(ErrorCode.INVALID_PARAMETER);
         }
-        getLoginUser().updateNotiUseFlag(request.getNotiUseFlag());
+        loginUserService.getUser().updateNotiUseFlag(request.getNotiUseFlag());
     }
 
-    /** 공지사항 목록 (최근 것부터) */
     public List<NoticeDto> getNotices() {
-        UUID siteUuid = getHousehold(getLoginUser()).getSite().getSiteUuid();
+        UUID siteUuid = loginUserService.getMemberSite().getSiteUuid();
         LocalDate newSince = LocalDate.now().minusDays(NEW_NOTICE_DAYS);
-        return noticeRepository.findAllBySite_SiteUuidAndDelFlagFalseOrderByNoticeIdDesc(siteUuid).stream()
+        return noticeRepository.findAllBySite_SiteUuidAndDelDateTimeIsNullOrderByNoticeIdDesc(siteUuid).stream()
                 .map(notice -> NoticeDto.builder()
                         .noticeId(notice.getNoticeId())
                         .title(notice.getTitle())
@@ -119,8 +116,8 @@ public class AppMemberService {
     }
 
     public NoticeDto getNotice(Long noticeId) {
-        UUID siteUuid = getHousehold(getLoginUser()).getSite().getSiteUuid();
-        Notice notice = noticeRepository.findByNoticeIdAndSite_SiteUuidAndDelFlagFalse(noticeId, siteUuid)
+        UUID siteUuid = loginUserService.getMemberSite().getSiteUuid();
+        Notice notice = noticeRepository.findByNoticeIdAndSite_SiteUuidAndDelDateTimeIsNull(noticeId, siteUuid)
                 .orElseThrow(() -> new CommonException(ErrorCode.NOT_FOUND_NOTICE));
         return NoticeDto.builder()
                 .noticeId(notice.getNoticeId())
@@ -146,17 +143,11 @@ public class AppMemberService {
     }
 
     private Map<String, String> codeNames(String typeCode) {
-        return commonCodeRepository.findAllByCommonTypCode_CommTypCdOrderBySortIndexAsc(typeCode).stream()
+        return commonCodeRepository.findAllByTypeCodeOrderBySortIndexAsc(typeCode).stream()
                 .collect(Collectors.toMap(CommonCode::getCommCd, CommonCode::getCommCdNm));
     }
 
-    private Users getLoginUser() {
-        return usersRepository.findByUserUuidAndDelFlagFalse(AuthenticationUtil.getUserUuid())
-                .orElseThrow(() -> new UserException(ErrorCode.NOT_FOUND_USER));
-    }
-
-    private Household getHousehold(Users user) {
-        return householdRepository.findByUser_UserUuid(user.getUserUuid())
-                .orElseThrow(() -> new UserException(ErrorCode.NOT_FOUND_HOUSEHOLD));
+    private Site getSite(Users user) {
+        return user.getSite() != null ? user.getSite() : loginUserService.getSection(user).getSite();
     }
 }

@@ -9,7 +9,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
 
-/** 목록을 엑셀(xlsx) 파일로 만든다. 첫 줄은 제목 줄 */
 public final class ExcelUtil {
     private ExcelUtil() {}
 

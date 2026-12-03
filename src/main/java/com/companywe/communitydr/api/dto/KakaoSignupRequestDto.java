@@ -6,7 +6,6 @@ import lombok.Setter;
 
 import java.util.List;
 
-/** 카카오 가입 요청 */
 @Getter
 @Setter
 @NoArgsConstructor
@@ -15,6 +14,7 @@ public class KakaoSignupRequestDto {
     private String siteUuid;
     private String dong;
     private String ho;
-    private String ageGroupCode;
+    /** "2001-03-15" 형식 */
+    private String birthDate;
     private List<Long> agreedTermsIds;
 }
