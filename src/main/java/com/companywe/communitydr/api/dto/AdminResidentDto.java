@@ -17,6 +17,8 @@ public class AdminResidentDto {
     private LocalDate birthDate;
     private String mobileNumber;
     private LocalDate consentDate;
+    private String householdRoleCode;
+    private String receiptMethodCode;
     private Boolean joined;
     /** 가입하지 않았으면 null */
     private String userUuid;

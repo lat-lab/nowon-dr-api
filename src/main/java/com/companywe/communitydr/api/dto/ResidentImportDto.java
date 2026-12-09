@@ -17,6 +17,7 @@ public class ResidentImportDto {
     private String fileError;
     private Integer total;
     private Integer addCount;
+    private Integer updateCount;
     private Integer duplicateCount;
     private Integer errorCount;
     private List<RowDto> rows;
@@ -32,7 +33,9 @@ public class ResidentImportDto {
         private LocalDate birthDate;
         private String mobileNumber;
         private LocalDate consentDate;
-        /** ADD 추가 / DUPLICATE 이미 있음 / ERROR 오류 */
+        private String householdRoleCode;
+        private String receiptMethodCode;
+        /** ADD 추가 / UPDATE 구분·접수방법 고침 / DUPLICATE 이미 있음 / ERROR 오류 */
         private String result;
         private String message;
     }

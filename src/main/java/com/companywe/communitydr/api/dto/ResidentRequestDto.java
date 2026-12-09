@@ -18,4 +18,8 @@ public class ResidentRequestDto {
     private String mobileNumber;
     /** 없어도 된다 */
     private LocalDate consentDate;
+    /** HEAD 세대주 / MEMBER 세대원. 없어도 된다 */
+    private String householdRoleCode;
+    /** OFFLINE 오프라인 / ONLINE 온라인. 없어도 된다 */
+    private String receiptMethodCode;
 }

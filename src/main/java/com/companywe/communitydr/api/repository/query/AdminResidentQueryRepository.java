@@ -39,7 +39,8 @@ public class AdminResidentQueryRepository {
     public List<AdminResidentDto> findAll(UUID siteUuid, String keyword, String joined, Integer offset, Integer limit) {
         MapSqlParameterSource params = params(siteUuid, keyword, joined);
         String sql =
-                "SELECT r.id, r.name, r.birth_date, r.phone, r.consent_at, u.id AS user_uuid, u.login_id, " +
+                "SELECT r.id, r.name, r.birth_date, r.phone, r.consent_at, r.household_role, r.receipt_method, " +
+                "       u.id AS user_uuid, u.login_id, " +
                 "       " + DONG + " AS dong, " + HO + " AS ho " +
                 WHERE +
                 " ORDER BY lpad(" + DONG + ", 10, '0'), lpad(" + HO + ", 10, '0'), r.id";
@@ -67,6 +68,8 @@ public class AdminResidentQueryRepository {
                     .birthDate(rs.getObject("birth_date", LocalDate.class))
                     .mobileNumber(mobileNumberCipher.decrypt(rs.getString("phone")))
                     .consentDate(consent == null ? null : consent.toLocalDate())
+                    .householdRoleCode(rs.getString("household_role"))
+                    .receiptMethodCode(rs.getString("receipt_method"))
                     .joined(userUuid != null)
                     .userUuid(userUuid)
                     .userId(rs.getString("login_id"))

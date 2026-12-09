@@ -159,6 +159,45 @@ class ResidentExcelReaderTest {
     }
 
     @Test
+    void 구분과_접수방법을_코드로_읽고_비워도_된다() throws IOException {
+        List<ResidentRow> rows = read(excel(List.of("동", "호", "이름", "생년월일", "전화번호", "동의일", "구분", "접수방법"),
+                new Object[]{"101", "201", "김주민", "1985-03-15", "01012345678", null, "세대주", "오프라인"},
+                new Object[]{"101", "201", "이주민", "1990-01-02", "01012345679", null, " 세대원 ", "온라인(구글 폼)"},
+                new Object[]{"101", "202", "박주민", "1990-01-02", "01012345670", null, null, "현장"},
+                new Object[]{"101", "203", "최주민", "1990-01-02", "01012345671", null, null, null}));
+
+        assertEquals("HEAD", rows.get(0).householdRoleCode());
+        assertEquals("OFFLINE", rows.get(0).receiptMethodCode());
+        assertEquals("MEMBER", rows.get(1).householdRoleCode());
+        assertEquals("ONLINE", rows.get(1).receiptMethodCode());
+        assertNull(rows.get(2).householdRoleCode());
+        assertEquals("OFFLINE", rows.get(2).receiptMethodCode());
+        assertNull(rows.get(3).householdRoleCode());
+        assertNull(rows.get(3).receiptMethodCode());
+        for (ResidentRow row : rows) assertNull(row.error());
+    }
+
+    @Test
+    void 구분과_접수방법을_알_수_없게_적으면_사유를_남긴다() throws IOException {
+        List<ResidentRow> rows = read(excel(List.of("동", "호", "이름", "생년월일", "전화번호", "동의일", "구분", "접수방법"),
+                new Object[]{"101", "201", "김주민", "1985-03-15", "01012345678", null, "가족", null},
+                new Object[]{"101", "201", "이주민", "1990-01-02", "01012345679", null, "세대원", "전화"}));
+
+        assertTrue(rows.get(0).error().startsWith("구분은"));
+        assertTrue(rows.get(1).error().startsWith("접수방법은"));
+    }
+
+    @Test
+    void 구분과_접수방법_칸이_없는_예전_양식도_읽는다() throws IOException {
+        List<ResidentRow> rows = read(excel(List.of("동", "호", "이름", "생년월일", "전화번호", "동의일"),
+                new Object[]{"101", "201", "김주민", "1985-03-15", "01012345678", "2026-12-05"}));
+
+        assertNull(rows.get(0).error());
+        assertNull(rows.get(0).householdRoleCode());
+        assertNull(rows.get(0).receiptMethodCode());
+    }
+
+    @Test
     void 엑셀이_아니면_파일_오류다() {
         assertThrows(ResidentExcelReader.InvalidFileException.class, () -> read("동,호,이름".getBytes()));
     }

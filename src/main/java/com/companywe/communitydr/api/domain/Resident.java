@@ -35,6 +35,14 @@ public class Resident extends BaseEntity {
     @Column(name = "consent_at")
     private LocalDateTime consentDateTime;
 
+    /** HEAD 세대주 / MEMBER 세대원. 모르면 null */
+    @Column(name = "household_role", length = 10)
+    private String householdRoleCode;
+
+    /** OFFLINE 오프라인 / ONLINE 온라인. 모르면 null */
+    @Column(name = "receipt_method", length = 10)
+    private String receiptMethodCode;
+
     /** 가입하면 연결되는 계정. 미가입은 null */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
@@ -44,12 +52,15 @@ public class Resident extends BaseEntity {
     private LocalDateTime delDateTime;
 
     @Builder
-    public Resident(Section section, String residentName, LocalDate birthDate, String mobileNumber, LocalDateTime consentDateTime) {
+    public Resident(Section section, String residentName, LocalDate birthDate, String mobileNumber, LocalDateTime consentDateTime,
+                    String householdRoleCode, String receiptMethodCode) {
         this.section = section;
         this.residentName = residentName;
         this.birthDate = birthDate;
         this.mobileNumber = mobileNumber;
         this.consentDateTime = consentDateTime;
+        this.householdRoleCode = householdRoleCode;
+        this.receiptMethodCode = receiptMethodCode;
     }
 
     public void link(Users user) {
@@ -66,6 +77,11 @@ public class Resident extends BaseEntity {
         this.birthDate = birthDate;
         this.mobileNumber = mobileNumber;
         this.consentDateTime = consentDateTime;
+    }
+
+    public void updateHousehold(String householdRoleCode, String receiptMethodCode) {
+        this.householdRoleCode = householdRoleCode;
+        this.receiptMethodCode = receiptMethodCode;
     }
 
     public void updateSection(Section section) {

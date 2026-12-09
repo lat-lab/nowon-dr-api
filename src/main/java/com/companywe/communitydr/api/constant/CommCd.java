@@ -8,6 +8,10 @@ public final class CommCd {
     public static final class UserStat { public static final String PENDING = "PENDING", APPROVED = "APPROVED", REJECTED = "REJECTED", WITHDRAWN = "WITHDRAWN"; }
     /** 사전 등록(명단과 맞아 바로 승인) / 관리사무소 승인 */
     public static final class JoinRoute { public static final String PRE_REGISTERED = "PRE_REGISTERED", OFFICE_APPROVED = "OFFICE_APPROVED"; }
+    /** 세대주 / 세대원 */
+    public static final class HouseholdRole { public static final String HEAD = "HEAD", MEMBER = "MEMBER"; }
+    /** 동의서 접수방법: 오프라인(종이, 현장) / 온라인(구글 폼) */
+    public static final class ReceiptMethod { public static final String OFFLINE = "OFFLINE", ONLINE = "ONLINE"; }
     public static final class TermsTyp { public static final String SERVICE = "SERVICE", PRIVACY = "PRIVACY", MARKETING = "MARKETING", KAKAO = "KAKAO"; }
     /** 회원가입 / 첫 참여 / 연속 참여 / 감축 성과금 / 목표 달성금 / 연속 목표 달성금 */
     public static final class CrdtTyp { public static final String SIGNUP = "SIGNUP", FIRST = "FIRST", STREAK = "STREAK", REDUCTION = "REDUCTION", GOAL = "GOAL", GOAL_STREAK = "GOAL_STREAK"; }
@@ -28,6 +32,7 @@ public final class CommCd {
         public static final String ROLE = "ROLE", LOGIN_TYPE = "LOGIN_TYPE", USER_STATUS = "USER_STATUS", JOIN_ROUTE = "JOIN_ROUTE",
                 EVENT_STATUS = "EVENT_STATUS", SETTLE_STATUS = "SETTLE_STATUS",
                 CREDIT_TYPE = "CREDIT_TYPE", CREDIT_STATUS = "CREDIT_STATUS", ALARM_TYPE = "ALARM_TYPE", CHANNEL = "CHANNEL",
-                SEND_RESULT = "SEND_RESULT", TERMS_TYPE = "TERMS_TYPE", SEASON = "SEASON";
+                SEND_RESULT = "SEND_RESULT", TERMS_TYPE = "TERMS_TYPE", SEASON = "SEASON",
+                HOUSEHOLD_ROLE = "HOUSEHOLD_ROLE", RECEIPT_METHOD = "RECEIPT_METHOD";
     }
 }
