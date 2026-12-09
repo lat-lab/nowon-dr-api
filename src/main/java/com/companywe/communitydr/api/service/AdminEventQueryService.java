@@ -41,6 +41,7 @@ public class AdminEventQueryService {
     private final UsersRepository usersRepository;
     private final AdminEventQueryRepository adminEventQueryRepository;
     private final CommonCodeService commonCodeService;
+    private final SettlementService settlementService;
 
     public AdminEventDto.ListDto getEvents(Pagination pagination) {
         UUID siteUuid = operatorSiteService.getSite().getSiteUuid();
@@ -81,7 +82,8 @@ public class AdminEventQueryService {
         long endedEventCount = drEventRepository.countBySite_SiteUuidAndEventStatusCode(siteUuid, CommCd.EvtStat.ENDED);
 
         return AdminEventDto.ParticipantsDto.builder()
-                .event(EventResponseDto.of(event, participantCount, commonCodeService.names(CommCd.Typ.EVENT_STATUS)))
+                .event(withEstimate(event, EventResponseDto.of(event, participantCount,
+                        commonCodeService.names(CommCd.Typ.EVENT_STATUS))))
                 .householdCount((int) sectionRepository.countHouseholds(siteUuid))
                 .guideCount(drGuideRepository.findAllByUseFlagTrueOrderBySortIndexAsc().size())
                 .result(adminEventQueryRepository.findParticipants(siteUuid, eventId, endedEventCount,
@@ -92,7 +94,18 @@ public class AdminEventQueryService {
 
     // 참여 세대 수는 지금 센 값 (정산 뒤에는 정산할 때 기록한 값을 쓴다)
     private EventResponseDto toDto(DrEvent event, Map<String, String> statusNames) {
-        return EventResponseDto.of(event,
-                (int) drEventParticipationRepository.countByEvent_EventId(event.getEventId()), statusNames);
+        return withEstimate(event, EventResponseDto.of(event,
+                (int) drEventParticipationRepository.countByEvent_EventId(event.getEventId()), statusNames));
+    }
+
+    /** 끝났지만 정산 전인 이벤트는 지금 계측값으로 계산한 예상 값을 보여 준다. 계측값이 모자라면 그대로 둔다 */
+    private EventResponseDto withEstimate(DrEvent event, EventResponseDto dto) {
+        if (!CommCd.EvtStat.ENDED.equals(event.getEventStatusCode())
+                || !CommCd.SettleStat.WAITING.equals(event.getSettleStatusCode())) {
+            return dto;
+        }
+        SettlementCalculator.Result result = settlementService.previewReduction(event);
+        if (!result.measured()) return dto;
+        return dto.withEstimate(result.baselineKw(), result.actualKw(), result.reductionKw(), result.goalAchieved());
     }
 }

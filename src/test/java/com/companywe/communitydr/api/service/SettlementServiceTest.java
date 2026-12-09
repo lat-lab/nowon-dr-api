@@ -504,4 +504,26 @@ class SettlementServiceTest {
         assertEquals(3000, preview.amount());
         assertEquals(null, preview.reductionKw());
     }
+
+    @Test
+    void 정산_전_예상_감축량은_정산이_기록하는_값과_같고_저장하지_않는다() {
+        when(demandService.count1minSamples(any(), any(), any())).thenReturn(60);
+        when(demandService.average5minKw(SITE, START.minusHours(1), START)).thenReturn(3.0);
+        when(demandService.average5minKw(SITE, START, START.plusHours(1))).thenReturn(2.6);
+
+        SettlementCalculator.Result preview = service.previewReduction(event);
+
+        assertEquals(new SettlementCalculator.Result(3.0, 2.6, 0.4, true), preview);
+        verify(drEventRepository, never()).recordSettlement(any(), any(), any(), any(), any(), any(), any(), anyInt());
+
+        assertTrue(service.settle(EVENT_ID, NEXT_DAY));
+        verify(drEventRepository).recordSettlement(eq(EVENT_ID), eq("DONE"), any(), eq(3.0), eq(2.6), eq(0.4), eq(true), eq(2));
+    }
+
+    @Test
+    void 계측값이_모자라면_예상_감축량은_비어_있다() {
+        when(demandService.count1minSamples(any(), any(), any())).thenReturn(10);
+
+        assertEquals(false, service.previewReduction(event).measured());
+    }
 }

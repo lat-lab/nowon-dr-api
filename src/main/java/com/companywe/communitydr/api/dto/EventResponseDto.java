@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 @Getter
-@Builder
+@Builder(toBuilder = true)
 @AllArgsConstructor
 public class EventResponseDto {
     private Long eventId;
@@ -30,6 +30,8 @@ public class EventResponseDto {
     private Double actualKw;
     private Double reductionKw;
     private Boolean goalAchieved;
+    /** 정산 전이라 기준값·감축량·목표 달성이 예상 값이면 true */
+    private Boolean estimated;
     private String settleStatusCode;
     private LocalDateTime settledDateTime;
     private Integer participantCount;
@@ -62,6 +64,17 @@ public class EventResponseDto {
                 .settledDateTime(event.getSettledDateTime())
                 .participantCount(event.getParticipantCount() != null ? event.getParticipantCount() : participantCount)
                 .cancelReason(event.getCancelReason())
+                .build();
+    }
+
+    /** 정산 전 예상 값을 채운다. 정산 때 다시 계산하므로 기준값도 예상 값으로 바꾼다 */
+    public EventResponseDto withEstimate(Double baselineKw, Double actualKw, Double reductionKw, Boolean goalAchieved) {
+        return toBuilder()
+                .baselineKw(baselineKw)
+                .actualKw(actualKw)
+                .reductionKw(reductionKw)
+                .goalAchieved(goalAchieved)
+                .estimated(true)
                 .build();
     }
 }

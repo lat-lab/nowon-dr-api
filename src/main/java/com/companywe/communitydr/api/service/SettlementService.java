@@ -81,10 +81,7 @@ public class SettlementService {
             return false;
         }
 
-        SettlementCalculator.Result result = SettlementCalculator.calculate(
-                measuredAverageKw(eventId, siteUuid, start.minusHours(1), start),
-                measuredAverageKw(eventId, siteUuid, start, end),
-                event.getTargetReductionKw());
+        SettlementCalculator.Result result = measure(event);
         if (!result.measured() && today.isBefore(end.toLocalDate().plusDays(waitDays))) {
             log.info("[event] {}차 정산 미룸: 계측값이 모자랍니다. 보충 수집 뒤 다시 봅니다", eventId);
             return false;
@@ -119,6 +116,20 @@ public class SettlementService {
         return true;
     }
 
+    /** 정산 전 캠페인의 예상 감축량 (운영자 이벤트 이력). 정산과 같은 계산이며 저장하지 않는다 */
+    public SettlementCalculator.Result previewReduction(DrEvent event) {
+        return measure(event);
+    }
+
+    private SettlementCalculator.Result measure(DrEvent event) {
+        UUID siteUuid = event.getSite().getSiteUuid();
+        LocalDateTime start = event.getEventStartDateTime();
+        return SettlementCalculator.calculate(
+                measuredAverageKw(event.getEventId(), siteUuid, start.minusHours(1), start),
+                measuredAverageKw(event.getEventId(), siteUuid, start, event.getEventEndDateTime()),
+                event.getTargetReductionKw());
+    }
+
     /** 정산 전 캠페인의 예상 크레딧 (크레딧 화면의 "정산 예정"). reductionKw 는 계측값이 모자라면 null */
     public record CreditPreview(Long eventId, LocalDate eventDate, int amount, Double reductionKw) {}
 
@@ -131,12 +142,8 @@ public class SettlementService {
 
     private CreditPreview preview(DrEvent event, UUID sectionUuid) {
         UUID siteUuid = event.getSite().getSiteUuid();
-        LocalDateTime start = event.getEventStartDateTime();
         LocalDateTime end = event.getEventEndDateTime();
-        SettlementCalculator.Result result = SettlementCalculator.calculate(
-                measuredAverageKw(event.getEventId(), siteUuid, start.minusHours(1), start),
-                measuredAverageKw(event.getEventId(), siteUuid, start, end),
-                event.getTargetReductionKw());
+        SettlementCalculator.Result result = measure(event);
         int amount = siteDrConfigRepository.findById(siteUuid)
                 .map(config -> capToLimits(calculateCredits(event, config, result, previousEvent(event),
                         drEventParticipationRepository.findAllWithUserByEventId(event.getEventId())), config, siteUuid))
