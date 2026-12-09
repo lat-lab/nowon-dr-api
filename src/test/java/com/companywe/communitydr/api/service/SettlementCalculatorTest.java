@@ -64,21 +64,20 @@ class SettlementCalculatorTest {
     }
 
     @Test
-    void 감축_성과금은_kWh에_단가를_곱해_세대가_똑같이_나누고_원_미만은_버린다() {
-        assertEquals(166, SettlementCalculator.reductionCredit(1.0, 60, 500, 3)); // 1kWh × 500 ÷ 3 = 166.66…
-        assertEquals(225, SettlementCalculator.reductionCredit(0.45, 60, 500, 1)); // 소수 곱셈 오차로 224원이 되지 않는다
-        assertEquals(0, SettlementCalculator.reductionCredit(0, 60, 500, 3));
-        assertEquals(0, SettlementCalculator.reductionCredit(1.0, 60, 500, 0));
+    void 감축_성과금은_kW에_단가를_곱해_세대가_똑같이_나누고_원_미만은_버린다() {
+        assertEquals(166, SettlementCalculator.reductionCredit(1.0, 500, 3)); // 1kW × 500 ÷ 3 = 166.66…
+        assertEquals(225, SettlementCalculator.reductionCredit(0.45, 500, 1)); // 소수 곱셈 오차로 224원이 되지 않는다
+        assertEquals(0, SettlementCalculator.reductionCredit(0, 500, 3));
+        assertEquals(0, SettlementCalculator.reductionCredit(1.0, 500, 0));
+        assertEquals(0, SettlementCalculator.reductionCredit(1.0, 0, 3));
     }
 
     @Test
-    void 감축량_kWh는_캠페인_시간을_곱한다() {
-        assertEquals(1.0, SettlementCalculator.reductionKwh(2.0, 30));
-        assertEquals(4.0, SettlementCalculator.reductionKwh(2.0, 120));
-        assertEquals(500, SettlementCalculator.reductionCredit(2.0, 30, 500, 1));
-        assertEquals(2000, SettlementCalculator.reductionCredit(2.0, 120, 500, 1));
-        // 20kWh × 500 ÷ 60세대 = 166.66…
-        assertEquals(166, SettlementCalculator.reductionCredit(20.0, 60, 500, 60));
+    void 감축_성과금은_단가와_세대_수에_따라_달라진다() {
+        assertEquals(1000, SettlementCalculator.reductionCredit(2.0, 500, 1));
+        assertEquals(1600, SettlementCalculator.reductionCredit(2.0, 800, 1));
+        // 20kW × 500 ÷ 60세대 = 166.66…
+        assertEquals(166, SettlementCalculator.reductionCredit(20.0, 500, 60));
     }
 
     @Test

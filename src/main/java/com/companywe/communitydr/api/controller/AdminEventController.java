@@ -61,6 +61,11 @@ public class AdminEventController {
         return ResponseUtil.SUCCESS(eventService.cancel(eventId, request));
     }
 
+    @PostMapping("/{eventId}/urge")
+    public ResponseEntity urge(@PathVariable Long eventId) {
+        return ResponseUtil.SUCCESS(eventService.urge(eventId));
+    }
+
     @GetMapping("/{eventId}")
     public ResponseEntity get(@PathVariable Long eventId) {
         return ResponseUtil.SUCCESS(eventService.get(eventId));

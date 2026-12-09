@@ -42,6 +42,10 @@ public interface CreditHistoryRepository extends JpaRepository<CreditHistory, Lo
             "where c.creditTypeCode = 'STREAK' and c.streakCount is not null and c.section.sectionUuid in :sectionUuids")
     List<Object[]> findStreakCountsPaid(@Param("sectionUuids") Collection<UUID> sectionUuids);
 
-    /** 두 번 정산 방지 */
-    boolean existsByEvent_EventIdAndSection_SectionUuidAndCreditTypeCode(Long eventId, UUID sectionUuid, String creditTypeCode);
+    /** 이 캠페인에서 이미 적립한 크레딧 (참여할 때 준 것을 정산 때 다시 주지 않는 데 쓴다) */
+    List<CreditHistory> findAllByEvent_EventIdAndCreditTypeCodeIn(Long eventId, Collection<String> creditTypeCodes);
+
+    @Modifying
+    @Query("delete from CreditHistory c where c.event.eventId = :eventId and c.creditTypeCode in :creditTypeCodes")
+    int deleteByEventAndTypes(@Param("eventId") Long eventId, @Param("creditTypeCodes") Collection<String> creditTypeCodes);
 }

@@ -3,15 +3,18 @@ package com.companywe.communitydr.api.service;
 import com.companywe.communitydr.api.constant.CommCd;
 import com.companywe.communitydr.api.domain.DrEvent;
 import com.companywe.communitydr.api.domain.Site;
+import com.companywe.communitydr.api.domain.SiteDrConfig;
 import com.companywe.communitydr.api.dto.AdminEventDto;
 import com.companywe.communitydr.api.dto.EventResponseDto;
 import com.companywe.communitydr.api.dto.PagingResponseDto;
 import com.companywe.communitydr.api.error.ErrorCode;
 import com.companywe.communitydr.api.error.exception.EventException;
+import com.companywe.communitydr.api.repository.AlarmHistoryRepository;
 import com.companywe.communitydr.api.repository.DrEventParticipationRepository;
 import com.companywe.communitydr.api.repository.DrEventRepository;
 import com.companywe.communitydr.api.repository.DrGuideRepository;
 import com.companywe.communitydr.api.repository.SectionRepository;
+import com.companywe.communitydr.api.repository.SiteDrConfigRepository;
 import com.companywe.communitydr.api.repository.UsersRepository;
 import com.companywe.communitydr.api.repository.query.AdminEventQueryRepository;
 import com.companywe.xergy.commons.Pagination;
@@ -42,6 +45,8 @@ public class AdminEventQueryService {
     private final AdminEventQueryRepository adminEventQueryRepository;
     private final CommonCodeService commonCodeService;
     private final SettlementService settlementService;
+    private final SiteDrConfigRepository siteDrConfigRepository;
+    private final AlarmHistoryRepository alarmHistoryRepository;
 
     public AdminEventDto.ListDto getEvents(Pagination pagination) {
         UUID siteUuid = operatorSiteService.getSite().getSiteUuid();
@@ -49,7 +54,7 @@ public class AdminEventQueryService {
 
         List<EventResponseDto> active = drEventRepository
                 .findAllBySite_SiteUuidAndEventStatusCodeInOrderByEventStartDateTimeAsc(siteUuid, ACTIVE).stream()
-                .map(event -> toDto(event, statusNames))
+                .map(event -> withUrgeSent(event, toDto(event, statusNames)))
                 .toList();
 
         Page<DrEvent> history = drEventRepository.findHistory(siteUuid, HISTORY,
@@ -70,7 +75,8 @@ public class AdminEventQueryService {
         return new AdminEventDto.OptionsDto(
                 adminEventQueryRepository.nextEventNo(),
                 sites.stream().map(site -> new AdminEventDto.SiteDto(site.getSiteUuid().toString(), site.getSiteName())).toList(),
-                alarmTargetCount);
+                alarmTargetCount,
+                siteDrConfigRepository.findById(sites.get(0).getSiteUuid()).map(SiteDrConfig::getCreditPerKw).orElse(null));
     }
 
     public AdminEventDto.ParticipantsDto getParticipants(Long eventId, Pagination pagination) {
@@ -96,6 +102,11 @@ public class AdminEventQueryService {
     private EventResponseDto toDto(DrEvent event, Map<String, String> statusNames) {
         return withEstimate(event, EventResponseDto.of(event,
                 (int) drEventParticipationRepository.countByEvent_EventId(event.getEventId()), statusNames));
+    }
+
+    private EventResponseDto withUrgeSent(DrEvent event, EventResponseDto dto) {
+        if (!CommCd.EvtStat.RUNNING.equals(event.getEventStatusCode())) return dto;
+        return dto.withUrgeSent(alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(event.getEventId(), CommCd.AlarmTyp.URGE));
     }
 
     /** 끝났지만 정산 전인 이벤트는 지금 계측값으로 계산한 예상 값을 보여 준다. 계측값이 모자라면 그대로 둔다 */

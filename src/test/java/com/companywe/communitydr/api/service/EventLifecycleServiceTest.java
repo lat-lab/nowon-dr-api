@@ -4,6 +4,8 @@ import com.companywe.communitydr.api.domain.DrEvent;
 import com.companywe.communitydr.api.domain.DrEventParticipation;
 import com.companywe.communitydr.api.domain.Site;
 import com.companywe.communitydr.api.domain.Users;
+import com.companywe.communitydr.api.error.ErrorCode;
+import com.companywe.communitydr.api.error.exception.EventException;
 import com.companywe.communitydr.api.repository.AlarmHistoryRepository;
 import com.companywe.communitydr.api.repository.DrEventParticipationRepository;
 import com.companywe.communitydr.api.repository.DrEventRepository;
@@ -18,6 +20,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -152,24 +155,38 @@ class EventLifecycleServiceTest {
         when(event.getBaselineKw()).thenReturn(3.0);
         when(demandService.average5minKw(any(), any(), any())).thenReturn(2.9);
 
-        assertTrue(service.urge(EVENT_ID, START.plusMinutes(30)));
+        service.urge(EVENT_ID, START.plusMinutes(30));
         verify(alarmService).send(eq(event), eq("URGE"), eq(List.of(userUuid)), any());
     }
 
     @Test
-    void 목표를_채웠거나_감축량을_모르거나_이미_보냈으면_독려하지_않는다() {
+    void 목표를_채웠거나_감축량을_모르거나_이미_보냈으면_독려하지_않고_이유를_알린다() {
         participant();
         when(event.getEventStatusCode()).thenReturn("RUNNING");
         when(event.getBaselineKw()).thenReturn(3.0);
         when(demandService.average5minKw(any(), any(), any())).thenReturn(2.7);
-        assertFalse(service.urge(EVENT_ID, START.plusMinutes(30)));
+        assertEquals(ErrorCode.EVENT_GOAL_REACHED, urgeError());
 
         when(demandService.average5minKw(any(), any(), any())).thenReturn(null);
-        assertFalse(service.urge(EVENT_ID, START.plusMinutes(30)));
+        assertEquals(ErrorCode.EVENT_NOT_MEASURED, urgeError());
 
         when(demandService.average5minKw(any(), any(), any())).thenReturn(2.9);
         when(alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(EVENT_ID, "URGE")).thenReturn(true);
-        assertFalse(service.urge(EVENT_ID, START.plusMinutes(30)));
+        assertEquals(ErrorCode.EVENT_URGE_ALREADY_SENT, urgeError());
         verifyNoInteractions(alarmService);
+    }
+
+    @Test
+    void 진행_중이_아니거나_참여한_세대가_없으면_독려하지_않는다() {
+        when(event.getEventStatusCode()).thenReturn("PLANNED");
+        assertEquals(ErrorCode.EVENT_NOT_RUNNING, urgeError());
+
+        when(event.getEventStatusCode()).thenReturn("RUNNING");
+        assertEquals(ErrorCode.EVENT_NO_PARTICIPANT, urgeError());
+        verifyNoInteractions(alarmService);
+    }
+
+    private ErrorCode urgeError() {
+        return assertThrows(EventException.class, () -> service.urge(EVENT_ID, START.plusMinutes(30))).getErrorCode();
     }
 }

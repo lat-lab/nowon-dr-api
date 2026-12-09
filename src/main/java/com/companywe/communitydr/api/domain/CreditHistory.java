@@ -61,7 +61,7 @@ public class CreditHistory extends BaseTimeEntity {
     @Builder
     public CreditHistory(Section section, Users user, DrEvent event, String creditTypeCode, Integer creditAmount,
                          String creditStatusCode, LocalDate creditDate, LocalDateTime confirmDateTime,
-                         Integer streakCount) {
+                         LocalDateTime payDateTime, Integer streakCount) {
         this.section = section;
         this.user = user;
         this.event = event;
@@ -70,6 +70,7 @@ public class CreditHistory extends BaseTimeEntity {
         this.creditStatusCode = creditStatusCode;
         this.creditDate = creditDate;
         this.confirmDateTime = confirmDateTime;
+        this.payDateTime = payDateTime;
         this.streakCount = streakCount;
     }
 }

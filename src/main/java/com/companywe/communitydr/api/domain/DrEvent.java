@@ -37,6 +37,10 @@ public class DrEvent extends BaseEntity {
     @Column(name = "target_kw")
     private Double targetReductionKw;
 
+    /** 감축 성과금 단가 (원/kW). 단지 전체 감축량에 곱해 참여 세대가 똑같이 나눈다 */
+    @Column(name = "credit_per_kw")
+    private Integer creditPerKw;
+
     /** 예정 알림 시각 = 시작 1시간 전 */
     @Column(name = "notify_at")
     private LocalDateTime notifyDateTime;
@@ -76,11 +80,12 @@ public class DrEvent extends BaseEntity {
 
     @Builder
     public DrEvent(Site site, LocalDateTime eventStartDateTime, LocalDateTime eventEndDateTime,
-                   Double targetReductionKw, String eventStatusCode) {
+                   Double targetReductionKw, Integer creditPerKw, String eventStatusCode) {
         this.site = site;
         this.eventStartDateTime = eventStartDateTime;
         this.eventEndDateTime = eventEndDateTime;
         this.targetReductionKw = targetReductionKw;
+        this.creditPerKw = creditPerKw;
         this.eventStatusCode = eventStatusCode;
         this.notifyDateTime = eventStartDateTime.minusHours(1);
         this.joinCloseDateTime = eventEndDateTime.minus(Duration.between(eventStartDateTime, eventEndDateTime).dividedBy(2));

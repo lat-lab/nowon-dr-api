@@ -27,18 +27,12 @@ public final class SettlementCalculator {
         return new Result(baseline, actual, reduction, goalAchieved);
     }
 
-    /** 감축량(kWh) = 감축량(kW) × 캠페인 시간(h). 소수 둘째 자리 */
-    public static double reductionKwh(double reductionKw, long durationMinutes) {
-        if (reductionKw <= 0 || durationMinutes <= 0) return 0;
-        return round(reductionKw * durationMinutes / 60.0);
-    }
-
-    /** 세대당 감축 성과금(원) = 감축량(kW) × 캠페인 시간(h) × 1kWh 당 금액 ÷ 참여 세대 수, 원 미만 버림 */
-    public static int reductionCredit(double reductionKw, long durationMinutes, int creditPerKwh, int participantCount) {
-        if (reductionKw <= 0 || durationMinutes <= 0 || creditPerKwh <= 0 || participantCount <= 0) return 0;
+    /** 세대당 감축 성과금(원) = 감축량(kW) × 1kW 당 금액 ÷ 참여 세대 수, 원 미만 버림. 캠페인 시간은 곱하지 않는다 */
+    public static int reductionCredit(double reductionKw, int creditPerKw, int participantCount) {
+        if (reductionKw <= 0 || creditPerKw <= 0 || participantCount <= 0) return 0;
         // 0.01kW 단위의 정수로 바꿔 계산한다 (소수 곱셈의 오차로 1원이 깎이지 않게)
         long hundredths = Math.round(reductionKw * 100);
-        return (int) (hundredths * durationMinutes * creditPerKwh / (100L * 60L * participantCount));
+        return (int) (hundredths * creditPerKw / (100L * participantCount));
     }
 
     public static boolean isStreakReward(int consecutiveCount) {

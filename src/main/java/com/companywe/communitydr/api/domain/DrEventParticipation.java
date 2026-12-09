@@ -34,19 +34,11 @@ public class DrEventParticipation {
     @Column(name = "joined_at", nullable = false)
     private LocalDateTime participationDateTime;
 
-    /** 참여할 때 보여 준 예상 크레딧 (원) */
-    @Column(name = "expected_credit")
-    private Integer estimatedCredit;
-
     @Builder
     public DrEventParticipation(DrEvent event, Section section, Users user, LocalDateTime participationDateTime) {
         this.event = event;
         this.section = section;
         this.user = user;
         this.participationDateTime = participationDateTime;
-    }
-
-    public void updateEstimatedCredit(Integer estimatedCredit) {
-        this.estimatedCredit = estimatedCredit;
     }
 }

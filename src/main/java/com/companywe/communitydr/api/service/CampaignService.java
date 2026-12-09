@@ -38,7 +38,7 @@ public class CampaignService {
     private final SettlementService settlementService;
     private final ApplicationEventPublisher eventPublisher;
 
-    /** 예정 알림 시각(시작 1시간 전)부터 참여 마감(캠페인 시간의 절반)까지 누를 수 있다. 참여할 때의 예상 크레딧을 함께 남긴다 */
+    /** 예정 알림 시각(시작 1시간 전)부터 참여 마감(캠페인 시간의 절반)까지 누를 수 있다. 첫 참여·연속 참여 크레딧은 여기서 바로 적립한다 */
     @Transactional
     public void participate(Long eventId) {
         Users user = loginUserService.getUser();
@@ -60,13 +60,13 @@ public class CampaignService {
                 .user(user)
                 .participationDateTime(now)
                 .build();
-        participation.updateEstimatedCredit(settlementService.estimateParticipationCredit(event, section));
         try {
             drEventParticipationRepository.saveAndFlush(participation);
         } catch (DataIntegrityViolationException e) {
             // 같은 세대에서 거의 동시에 눌렀다: 먼저 들어온 요청이 이미 저장했다
             throw new EventException(ErrorCode.HOUSEHOLD_ALREADY_PARTICIPATED);
         }
+        settlementService.creditParticipation(participation);
         if (Boolean.TRUE.equals(user.getNotiUseFlag())) {
             eventPublisher.publishEvent(new CampaignJoinedListener.CampaignJoined(eventId, user.getUserUuid()));
         }

@@ -4,7 +4,6 @@ import com.companywe.communitydr.api.constant.CommCd;
 import com.companywe.communitydr.api.domain.CreditHistory;
 import com.companywe.communitydr.api.domain.DrEvent;
 import com.companywe.communitydr.api.domain.DrEventParticipation;
-import com.companywe.communitydr.api.domain.Section;
 import com.companywe.communitydr.api.domain.SiteDrConfig;
 import com.companywe.communitydr.api.repository.CreditHistoryRepository;
 import com.companywe.communitydr.api.repository.DrEventParticipationRepository;
@@ -28,12 +27,19 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
-/** 캠페인 정산과 크레딧 적립. 정산은 끝난 다음 날 02:00 에 한다 (끝나자마자 하지 않는다) */
+/**
+ * 캠페인 정산과 크레딧 적립. 첫 참여·연속 참여 크레딧은 참여할 때 바로 적립하고,
+ * 감축 성과금·목표 달성금은 끝난 다음 날 02:00 정산 때 적립한다.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class SettlementService {
+    /** 참여할 때 바로 주는 크레딧 */
+    private static final List<String> PARTICIPATION_TYPES = List.of(CommCd.CrdtTyp.FIRST, CommCd.CrdtTyp.STREAK);
+
     private final DrEventRepository drEventRepository;
     private final DrEventParticipationRepository drEventParticipationRepository;
     private final CreditHistoryRepository creditHistoryRepository;
@@ -57,14 +63,14 @@ public class SettlementService {
     /**
      * 정산: 감축량을 확정하고, 참여 세대별 크레딧을 계산해 한도에 맞춘 뒤 "정산 중"으로 적립한다 (크레딧은 세대 단위).
      * 직전 캠페인이 정산 전이면 미룬다 (연속 목표 달성과 한도를 순서대로 보기 위해서다).
-     * 계측값이 모자라면 미루고, 끝난 날부터 waitDays 일이 지나도 모자라면 SKIPPED 로 마감해 참여 기반 크레딧(첫 참여, 연속 참여)만 준다.
+     * 계측값이 모자라면 미루고, 끝난 날부터 waitDays 일이 지나도 모자라면 SKIPPED 로 마감한다 (감축 성과금·목표 달성금 없음).
+     * 첫 참여·연속 참여 크레딧은 참여할 때 이미 적립했으므로, 그때 받지 못한 세대에만 준다.
      * @return 이번 실행이 정산했으면 true
      */
     @Transactional
     public boolean settle(Long eventId, LocalDate today) {
         DrEvent event = drEventRepository.findById(eventId).orElseThrow();
         UUID siteUuid = event.getSite().getSiteUuid();
-        LocalDateTime start = event.getEventStartDateTime();
         LocalDateTime end = event.getEventEndDateTime();
 
         // 줄을 잠가 두어, 같은 건물의 가입 크레딧 적립과 한도 계산이 겹치지 않게 한다
@@ -104,14 +110,13 @@ public class SettlementService {
         long planned = credits.stream().mapToLong(PendingCredit::amount).sum();
         credits = capToLimits(credits, config, siteUuid);
         long saved = credits.stream().mapToLong(PendingCredit::amount).sum();
-        credits.forEach(credit -> saveCredit(credit, event));
+        credits.forEach(credit -> saveCredit(credit, event, CommCd.CrdtStat.SETTLING, null));
 
         if (saved < planned) {
             log.warn("[event] {}차 정산: 지급 한도가 모자라 {}원 중 {}원만 적립했습니다", eventId, planned, saved);
         }
-        log.info("[event] {}차 정산({}): 기준값 {} kW − 실제 {} kW = 감축량 {} kW ({} kWh), 목표 달성 {}, 참여 {}세대, 세대당 감축 성과금 {}원, 적립 합계 {}원",
+        log.info("[event] {}차 정산({}): 기준값 {} kW − 실제 {} kW = 감축량 {} kW, 목표 달성 {}, 참여 {}세대, 세대당 감축 성과금 {}원, 적립 합계 {}원",
                 eventId, settleStatusCode, result.baselineKw(), result.actualKw(), result.reductionKw(),
-                result.measured() ? SettlementCalculator.reductionKwh(result.reductionKw(), Duration.between(start, end).toMinutes()) : null,
                 result.goalAchieved(), participations.size(), reductionCredit(event, config, result, participations.size()), saved);
         return true;
     }
@@ -153,11 +158,40 @@ public class SettlementService {
         return new CreditPreview(event.getEventId(), end.toLocalDate(), amount, result.reductionKw());
     }
 
-    /** 세대당 감축 성과금 (원). 계측값이 모자라면 0 */
+    /** 세대당 감축 성과금 (원). 계측값이 모자라면 0. 단가는 발령할 때 정한 값이고, 없으면 건물 설정의 기본값 */
     private static int reductionCredit(DrEvent event, SiteDrConfig config, SettlementCalculator.Result result, int participantCount) {
         if (!result.measured()) return 0;
-        long minutes = Duration.between(event.getEventStartDateTime(), event.getEventEndDateTime()).toMinutes();
-        return SettlementCalculator.reductionCredit(result.reductionKw(), minutes, amount(config.getCreditPerKwh()), participantCount);
+        Integer creditPerKw = event.getCreditPerKw() != null ? event.getCreditPerKw() : config.getCreditPerKw();
+        return SettlementCalculator.reductionCredit(result.reductionKw(), amount(creditPerKw), participantCount);
+    }
+
+    /**
+     * 참여하자마자 주는 크레딧(첫 참여 + 연속 참여)을 한도에 맞춰 바로 지급 완료로 적립한다 (가입 크레딧과 같다).
+     * @return 적립한 금액 (원)
+     */
+    @Transactional
+    public int creditParticipation(DrEventParticipation participation) {
+        DrEvent event = participation.getEvent();
+        UUID siteUuid = event.getSite().getSiteUuid();
+        // 줄을 잠가 두어, 같은 건물의 다른 적립과 한도 계산이 겹치지 않게 한다
+        SiteDrConfig config = siteDrConfigRepository.findByIdForUpdate(siteUuid).orElse(null);
+        if (config == null) return 0;
+
+        List<PendingCredit> credits = capToLimits(participationCredits(event, config, List.of(participation)), config, siteUuid);
+        LocalDateTime now = LocalDateTime.now();
+        credits.forEach(credit -> saveCredit(credit, event, CommCd.CrdtStat.PAID, now));
+        int saved = credits.stream().mapToInt(PendingCredit::amount).sum();
+        if (saved > 0) {
+            log.info("[event] {}차 참여 크레딧 {}원 적립 (세대 {})", event.getEventId(), saved,
+                    participation.getSection().getSectionUuid());
+        }
+        return saved;
+    }
+
+    /** 발령이 취소되면 참여할 때 준 크레딧을 거둔다. @return 지운 줄 수 */
+    @Transactional
+    public int revokeParticipationCredits(Long eventId) {
+        return creditHistoryRepository.deleteByEventAndTypes(eventId, PARTICIPATION_TYPES);
     }
 
     /** 참여 세대별 크레딧 (한도를 보기 전). 금액이 0 인 종류는 빠진다 */
@@ -169,28 +203,48 @@ public class SettlementService {
         // 연속 목표 달성금: 직전 캠페인도 목표를 달성했을 때 (계측값 부족으로 마감된 캠페인은 달성으로 보지 않는다)
         int goalStreakCredit = goalAchieved && previous != null && Boolean.TRUE.equals(previous.getGoalAchieved())
                 ? amount(config.getCreditGoalStreak()) : 0;
-        int firstCredit = amount(config.getCreditFirst());
+        Map<UUID, List<PendingCredit>> participationCredits = participationCredits(event, config, participations).stream()
+                .collect(Collectors.groupingBy(credit -> credit.participation().getSection().getSectionUuid()));
 
+        List<PendingCredit> credits = new ArrayList<>();
+        for (DrEventParticipation participation : participations) {
+            credits.add(new PendingCredit(participation, CommCd.CrdtTyp.REDUCTION, reductionCredit, null));
+            credits.add(new PendingCredit(participation, CommCd.CrdtTyp.GOAL, goalCredit, null));
+            credits.add(new PendingCredit(participation, CommCd.CrdtTyp.GOAL_STREAK, goalStreakCredit, null));
+            credits.addAll(participationCredits.getOrDefault(participation.getSection().getSectionUuid(), List.of()));
+        }
+        credits.removeIf(credit -> credit.amount() <= 0);
+        return credits;
+    }
+
+    /** 참여만으로 받는 크레딧: 첫 참여 + 연속 참여 (한도를 보기 전). 이 캠페인에서 이미 받은 종류는 빠진다 */
+    private List<PendingCredit> participationCredits(DrEvent event, SiteDrConfig config, List<DrEventParticipation> participations) {
+        int firstCredit = amount(config.getCreditFirst());
         List<UUID> sectionUuids = participations.stream().map(p -> p.getSection().getSectionUuid()).toList();
         Set<UUID> firstSections = firstCredit > 0 ? firstSections(event, sectionUuids) : Set.of();
         Map<UUID, StreakReward> streakRewards = streakRewards(event, config, sectionUuids);
+        Set<String> credited = creditHistoryRepository
+                .findAllByEvent_EventIdAndCreditTypeCodeIn(event.getEventId(), PARTICIPATION_TYPES).stream()
+                .map(credit -> creditedKey(credit.getSection().getSectionUuid(), credit.getCreditTypeCode()))
+                .collect(Collectors.toSet());
 
         List<PendingCredit> credits = new ArrayList<>();
         for (DrEventParticipation participation : participations) {
             UUID sectionUuid = participation.getSection().getSectionUuid();
-            credits.add(new PendingCredit(participation, CommCd.CrdtTyp.REDUCTION, reductionCredit, null));
-            credits.add(new PendingCredit(participation, CommCd.CrdtTyp.GOAL, goalCredit, null));
-            credits.add(new PendingCredit(participation, CommCd.CrdtTyp.GOAL_STREAK, goalStreakCredit, null));
-            if (firstSections.contains(sectionUuid)) {
+            if (firstSections.contains(sectionUuid) && !credited.contains(creditedKey(sectionUuid, CommCd.CrdtTyp.FIRST))) {
                 credits.add(new PendingCredit(participation, CommCd.CrdtTyp.FIRST, firstCredit, null));
             }
             StreakReward streakReward = streakRewards.get(sectionUuid);
-            if (streakReward != null) {
+            if (streakReward != null && !credited.contains(creditedKey(sectionUuid, CommCd.CrdtTyp.STREAK))) {
                 credits.add(new PendingCredit(participation, CommCd.CrdtTyp.STREAK, streakReward.amount(), streakReward.count()));
             }
         }
         credits.removeIf(credit -> credit.amount() <= 0);
         return credits;
+    }
+
+    private static String creditedKey(UUID sectionUuid, String creditTypeCode) {
+        return sectionUuid + ":" + creditTypeCode;
     }
 
     /** streakCount 는 연속 참여 크레딧일 때만 있다 */
@@ -246,24 +300,6 @@ public class SettlementService {
             return null;
         }
         return demandService.average5minKw(siteUuid, from, to);
-    }
-
-    /** 참여할 때 보여 주는 예상 크레딧 (원): 첫 참여 + 연속 참여 크레딧. 감축 성과금·목표 달성금과 한도는 정산 때 정해지므로 넣지 않는다 */
-    public int estimateParticipationCredit(DrEvent event, Section section) {
-        SiteDrConfig config = siteDrConfigRepository.findById(event.getSite().getSiteUuid()).orElse(null);
-        if (config == null) return 0;
-        UUID sectionUuid = section.getSectionUuid();
-        List<UUID> sectionUuids = List.of(sectionUuid);
-
-        int credit = 0;
-        if (amount(config.getCreditFirst()) > 0 && firstSections(event, sectionUuids).contains(sectionUuid)) {
-            credit += amount(config.getCreditFirst());
-        }
-        StreakReward streakReward = streakRewards(event, config, sectionUuids).get(sectionUuid);
-        if (streakReward != null) {
-            credit += streakReward.amount();
-        }
-        return credit;
     }
 
     private record StreakReward(int count, int amount) {}
@@ -326,15 +362,18 @@ public class SettlementService {
         return counts;
     }
 
-    private void saveCredit(PendingCredit credit, DrEvent event) {
+    /** paidDateTime 이 있으면 바로 지급 완료로 넣는 것이고, 크레딧 날짜도 그날이다 */
+    private void saveCredit(PendingCredit credit, DrEvent event, String creditStatusCode, LocalDateTime paidDateTime) {
         creditHistoryRepository.save(CreditHistory.builder()
                 .section(credit.participation().getSection())
                 .user(credit.participation().getUser())
                 .event(event)
                 .creditTypeCode(credit.typeCode())
                 .creditAmount(credit.amount())
-                .creditStatusCode(CommCd.CrdtStat.SETTLING)
-                .creditDate(event.getEventEndDateTime().toLocalDate())
+                .creditStatusCode(creditStatusCode)
+                .creditDate(paidDateTime != null ? paidDateTime.toLocalDate() : event.getEventEndDateTime().toLocalDate())
+                .confirmDateTime(paidDateTime)
+                .payDateTime(paidDateTime)
                 .streakCount(credit.streakCount())
                 .build());
     }

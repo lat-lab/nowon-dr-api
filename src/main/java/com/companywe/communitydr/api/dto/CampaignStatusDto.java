@@ -47,8 +47,6 @@ public class CampaignStatusDto {
     private Boolean participatedByMe;
     private String participantName;
     private LocalDateTime participatedAt;
-    /** 참여만으로 받는 예상 크레딧 (원) = 첫 참여 + 연속 참여. 감축 성과금·목표 달성금은 정산 때 정해져 넣지 않는다 */
-    private Integer expectedCredit;
     private List<GuideDto> guides;
     private Integer checkedCount;
     private Integer guideCount;

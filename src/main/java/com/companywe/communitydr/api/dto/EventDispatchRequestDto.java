@@ -16,4 +16,6 @@ public class EventDispatchRequestDto {
     private LocalDateTime startDateTime;
     private LocalDateTime endDateTime;
     private Double targetReductionKw;
+    /** 감축 성과금 단가 (원/kW). 비우면 건물 설정의 기본값 */
+    private Integer creditPerKw;
 }

@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -83,14 +84,16 @@ class SettlementServiceTest {
         return participation;
     }
 
-    private void config(int first, int streak, int perKwh, int goal) {
+    private void config(int first, int streak, int perKw, int goal) {
         config = mock(SiteDrConfig.class);
         when(config.getCreditFirst()).thenReturn(first);
         when(config.getCreditStreak3()).thenReturn(streak);
         when(config.getCreditStreak6()).thenReturn(streak);
         when(config.getCreditStreak9()).thenReturn(streak);
         when(config.getCreditStreak12()).thenReturn(streak);
-        when(config.getCreditPerKwh()).thenReturn(perKwh);
+        when(config.getCreditPerKw()).thenReturn(perKw);
+        // 단가는 발령할 때 이벤트에 저장된 값을 쓴다
+        when(event.getCreditPerKw()).thenReturn(perKw);
         when(config.getCreditGoal()).thenReturn(goal);
         when(config.getCreditGoalStreak()).thenReturn(0);
         when(config.getBudgetCredit()).thenReturn(null);
@@ -99,7 +102,7 @@ class SettlementServiceTest {
         when(siteDrConfigRepository.findByIdForUpdate(SITE)).thenReturn(Optional.of(config));
     }
 
-    /** 첫 참여 3,000 / 연속 3·6·9·12회 3,000·6,000·10,000·15,000 / 500원/kWh / 목표 3,000 / 연속 목표 2,000 */
+    /** 첫 참여 3,000 / 연속 3·6·9·12회 3,000·6,000·10,000·15,000 / 500원/kW / 목표 3,000 / 연속 목표 2,000 */
     private void planConfig() {
         config(3000, 0, 500, 3000);
         when(config.getCreditStreak3()).thenReturn(3000);
@@ -269,31 +272,96 @@ class SettlementServiceTest {
         assertEquals(SECTION_A, captor.getValue().getSection().getSectionUuid());
     }
 
+    private DrEventParticipation joined(UUID sectionUuid) {
+        DrEventParticipation participation = participation(sectionUuid);
+        when(participation.getEvent()).thenReturn(event);
+        return participation;
+    }
+
     @Test
-    void 예상_크레딧은_앞_캠페인이_몇_개든_참여_줄을_한_번만_읽는다() {
+    void 참여하면_연속_참여_크레딧을_바로_지급_완료로_적립한다() {
         // 최근 두 캠페인에 이어서 참여 → 연속 3회째 크레딧 1,000원만 (첫 참여는 아니다)
+        DrEventParticipation participation = joined(SECTION_A);
         when(drEventRepository.findIdsBefore(SITE, START)).thenReturn(List.of(6L, 5L, 4L, 3L));
         when(participationRepository.findEventAndSectionIn(eq(List.of(6L, 5L, 4L, 3L)), anyCollection())).thenReturn(List.of(
                 new Object[]{6L, SECTION_A}, new Object[]{5L, SECTION_A}, new Object[]{3L, SECTION_A}));
         when(participationRepository.findSectionUuidsWithEarlierParticipation(anyCollection(), eq(START)))
                 .thenReturn(List.of(SECTION_A));
-        Section section = mock(Section.class);
-        when(section.getSectionUuid()).thenReturn(SECTION_A);
 
-        assertEquals(1000, service.estimateParticipationCredit(event, section));
+        assertEquals(1000, service.creditParticipation(participation));
+
+        ArgumentCaptor<CreditHistory> captor = ArgumentCaptor.forClass(CreditHistory.class);
+        verify(creditHistoryRepository).save(captor.capture());
+        assertEquals("STREAK", captor.getValue().getCreditTypeCode());
+        assertEquals("PAID", captor.getValue().getCreditStatusCode());
+        assertEquals(3, captor.getValue().getStreakCount());
+        assertNotNull(captor.getValue().getPayDateTime());
+        // 참여 줄은 앞 캠페인이 몇 개든 한 번만 읽는다
         verify(participationRepository, times(1)).findEventAndSectionIn(any(), any());
     }
 
     @Test
-    void 예상_크레딧은_한_번_빠진_뒤의_참여부터_다시_센다() {
-        // 연속 1회째라 첫 참여 크레딧(500원)만 나온다
+    void 한_번_빠진_뒤의_참여는_첫_참여가_아니면_적립할_것이_없다() {
+        DrEventParticipation participation = joined(SECTION_A);
         when(drEventRepository.findIdsBefore(SITE, START)).thenReturn(List.of(6L, 5L, 4L));
         when(participationRepository.findEventAndSectionIn(any(), anyCollection())).thenReturn(List.of());
-        Section section = mock(Section.class);
-        when(section.getSectionUuid()).thenReturn(SECTION_A);
-        config(500, 1000, 1000, 1000);
+        when(participationRepository.findSectionUuidsWithEarlierParticipation(anyCollection(), eq(START)))
+                .thenReturn(List.of(SECTION_A));
 
-        assertEquals(500, service.estimateParticipationCredit(event, section));
+        assertEquals(0, service.creditParticipation(participation));
+        verify(creditHistoryRepository, never()).save(any());
+    }
+
+    @Test
+    void 첫_참여_크레딧은_참여할_때_적립하고_정산_때_다시_주지_않는다() {
+        DrEventParticipation participation = joined(SECTION_A);
+        config(500, 0, 1000, 0);
+
+        assertEquals(500, service.creditParticipation(participation));
+        ArgumentCaptor<CreditHistory> captor = ArgumentCaptor.forClass(CreditHistory.class);
+        verify(creditHistoryRepository).save(captor.capture());
+        assertEquals("FIRST", captor.getValue().getCreditTypeCode());
+
+        // 두 세대 모두 참여할 때 이미 받았다 → 정산은 감축 성과금만 적립한다
+        CreditHistory creditedA = credited(SECTION_A, "FIRST");
+        CreditHistory creditedB = credited(SECTION_B, "FIRST");
+        when(creditHistoryRepository.findAllByEvent_EventIdAndCreditTypeCodeIn(eq(EVENT_ID), anyCollection()))
+                .thenReturn(List.of(creditedA, creditedB));
+        measured(2.0, 1.5);
+
+        assertTrue(service.settle(EVENT_ID, NEXT_DAY));
+
+        verify(creditHistoryRepository, times(3)).save(captor.capture());
+        List<CreditHistory> settled = captor.getAllValues().subList(2, 4);
+        assertTrue(settled.stream().allMatch(credit -> "REDUCTION".equals(credit.getCreditTypeCode())));
+        assertTrue(settled.stream().allMatch(credit -> "SETTLING".equals(credit.getCreditStatusCode())));
+    }
+
+    private static CreditHistory credited(UUID sectionUuid, String creditTypeCode) {
+        Section section = mock(Section.class);
+        when(section.getSectionUuid()).thenReturn(sectionUuid);
+        CreditHistory credit = mock(CreditHistory.class);
+        when(credit.getSection()).thenReturn(section);
+        when(credit.getCreditTypeCode()).thenReturn(creditTypeCode);
+        return credit;
+    }
+
+    @Test
+    void 참여_크레딧도_일회성_지급_한도를_넘지_않는다() {
+        DrEventParticipation participation = joined(SECTION_A);
+        config(3000, 0, 500, 0);
+        when(config.getOnetimeLimit()).thenReturn(10000L);
+        when(creditHistoryRepository.sumOnetimeAmountByPlace(SITE)).thenReturn(9000L);
+
+        assertEquals(1000, service.creditParticipation(participation));
+    }
+
+    @Test
+    void 발령이_취소되면_참여할_때_준_크레딧을_거둔다() {
+        when(creditHistoryRepository.deleteByEventAndTypes(eq(EVENT_ID), anyCollection())).thenReturn(2);
+
+        assertEquals(2, service.revokeParticipationCredits(EVENT_ID));
+        verify(creditHistoryRepository).deleteByEventAndTypes(EVENT_ID, List.of("FIRST", "STREAK"));
     }
 
     @Test
@@ -307,7 +375,7 @@ class SettlementServiceTest {
         assertEquals(List.of(250, 250), credits.get("REDUCTION"));
     }
     @Test
-    void 캠페인이_30분이면_감축_성과금은_절반이다() {
+    void 캠페인_시간이_달라도_감축_성과금은_같다() {
         planConfig();
         when(event.getEventEndDateTime()).thenReturn(START.plusMinutes(30));
         when(demandService.average5minKw(SITE, START.minusHours(1), START)).thenReturn(4.0);
@@ -318,9 +386,9 @@ class SettlementServiceTest {
 
         assertTrue(service.settle(EVENT_ID, NEXT_DAY));
 
-        // 감축량 2kW × 0.5시간 = 1kWh × 500원 ÷ 2세대 = 250원
+        // 30분 캠페인이어도 감축량 2kW × 500원 ÷ 2세대 = 500원 (시간을 곱하지 않는다)
         Map<String, List<Integer>> credits = savedCredits(4);
-        assertEquals(List.of(250, 250), credits.get("REDUCTION"));
+        assertEquals(List.of(500, 500), credits.get("REDUCTION"));
         assertEquals(List.of(3000, 3000), credits.get("GOAL"));
     }
 

@@ -34,7 +34,6 @@ public class CampaignStatusService {
     private final DrEventParticipationGuideRepository drEventParticipationGuideRepository;
     private final DrGuideRepository drGuideRepository;
     private final DemandService demandService;
-    private final SettlementService settlementService;
 
     /** member 는 참여자면 본인 계정(우리 세대의 참여 여부와 실천 체크를 채운다), 운영자면 null(참여 세대 목록을 채운다) */
     public CampaignStatusDto getStatus(UUID siteUuid, Users member, LocalDateTime now) {
@@ -105,8 +104,6 @@ public class CampaignStatusService {
                     .participatedByMe(byMe)
                     .participantName(household == null ? null : household.getUser().getUserName())
                     .participatedAt(household == null ? null : household.getParticipationDateTime())
-                    .expectedCredit(household != null ? household.getEstimatedCredit()
-                            : member.getSection() == null ? null : settlementService.estimateParticipationCredit(event, member.getSection()))
                     .guides(guides.stream()
                             .map(g -> new CampaignStatusDto.GuideDto(g.getGuideId(), g.getGuideName(), g.getGuideDesc(),
                                     checked.contains(g.getGuideId())))

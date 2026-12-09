@@ -26,6 +26,8 @@ public final class AdminEventDto {
         private List<SiteDto> sites;
         /** 알림을 켠 승인된 주민 수 (세대 수가 아니다) */
         private Integer alarmTargetCount;
+        /** 감축 성과금 단가의 기본값 (원/kW) */
+        private Integer defaultCreditPerKw;
     }
 
     @Getter

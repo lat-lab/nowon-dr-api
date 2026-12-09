@@ -18,6 +18,8 @@ public class EventResponseDto {
     private LocalDateTime startDateTime;
     private LocalDateTime endDateTime;
     private Double targetReductionKw;
+    /** 감축 성과금 단가 (원/kW) */
+    private Integer creditPerKw;
     private String eventStatusCode;
     private String eventStatusName;
     /** 예정 알림 시각 = 참여 시작 */
@@ -36,6 +38,8 @@ public class EventResponseDto {
     private LocalDateTime settledDateTime;
     private Integer participantCount;
     private String cancelReason;
+    /** 감축 독려 알림을 이미 보냈는지 (운영자 화면의 진행 중 이벤트에만 채운다) */
+    private Boolean urgeSent;
 
     public static EventResponseDto of(DrEvent event, Integer participantCount) {
         return of(event, participantCount, null);
@@ -51,6 +55,7 @@ public class EventResponseDto {
                 .startDateTime(event.getEventStartDateTime())
                 .endDateTime(event.getEventEndDateTime())
                 .targetReductionKw(target)
+                .creditPerKw(event.getCreditPerKw())
                 .eventStatusCode(event.getEventStatusCode())
                 .eventStatusName(statusNames == null ? null : statusNames.get(event.getEventStatusCode()))
                 .notifyDateTime(event.getNotifyDateTime())
@@ -76,5 +81,9 @@ public class EventResponseDto {
                 .goalAchieved(goalAchieved)
                 .estimated(true)
                 .build();
+    }
+
+    public EventResponseDto withUrgeSent(boolean urgeSent) {
+        return toBuilder().urgeSent(urgeSent).build();
     }
 }

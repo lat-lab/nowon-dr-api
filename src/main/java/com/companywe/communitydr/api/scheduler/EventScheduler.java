@@ -39,9 +39,6 @@ public class EventScheduler {
         for (DrEvent event : eventLifecycleService.findToFillBaseline()) {
             safely("기준값 계산", event, () -> eventLifecycleService.fillBaseline(event.getEventId(), now));
         }
-        for (DrEvent event : eventLifecycleService.findToUrge(now)) {
-            safely("감축 독려", event, () -> eventLifecycleService.urge(event.getEventId(), now));
-        }
     }
 
     // 한 캠페인이 실패해도 다른 캠페인과 다음 실행은 계속한다

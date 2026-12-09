@@ -2,6 +2,8 @@ package com.companywe.communitydr.api.service;
 
 import com.companywe.communitydr.api.constant.CommCd;
 import com.companywe.communitydr.api.domain.DrEvent;
+import com.companywe.communitydr.api.error.ErrorCode;
+import com.companywe.communitydr.api.error.exception.EventException;
 import com.companywe.communitydr.api.repository.AlarmHistoryRepository;
 import com.companywe.communitydr.api.repository.DrEventParticipationRepository;
 import com.companywe.communitydr.api.repository.DrEventRepository;
@@ -26,8 +28,6 @@ public class EventLifecycleService {
     /** 시작하고 이만큼 지나면 5분 값이 덜 모였어도 있는 값으로 기준값을 채운다 */
     private static final int BASELINE_WAIT_MINUTES = 5;
 
-    /** 감축 독려는 참여 마감 시각부터 이만큼 동안만 본다 */
-    private static final int URGE_WINDOW_MINUTES = 5;
     /** 종료하고 이만큼 지나면 계측값이 덜 들어왔어도 종료 알림을 보낸다 */
     private static final int END_WAIT_MINUTES = 10;
     /** 끝난 지 이보다 오래된 캠페인의 종료 알림은 보내지 않는다 */
@@ -53,10 +53,6 @@ public class EventLifecycleService {
 
     public List<DrEvent> findToEnd(LocalDateTime now) {
         return drEventRepository.findAllByEventStatusCodeAndEventEndDateTimeLessThanEqual(CommCd.EvtStat.RUNNING, now);
-    }
-
-    public List<DrEvent> findToUrge(LocalDateTime now) {
-        return drEventRepository.findToUrge(now.minusMinutes(URGE_WINDOW_MINUTES), now);
     }
 
     public List<DrEvent> findToNotifyEnd(LocalDateTime now) {
@@ -107,26 +103,32 @@ public class EventLifecycleService {
         alarmService.send(event, CommCd.AlarmTyp.JOIN, List.of(userUuid), null);
     }
 
-    /** 감축 독려: 참여 마감 시각에 감축량이 목표에 못 미치면 참여한 사람들에게 한 번. 감축량을 모르면 보내지 않는다 */
+    /**
+     * 감축 독려: 운영자가 직접 보낸다 (자동으로 보내지 않는다). 진행 중인 캠페인에 참여한 사람들에게 한 번만.
+     * 문구가 "감축량이 저조합니다"라서 감축량을 모르거나 이미 목표를 채웠으면 보내지 않는다.
+     */
     @Transactional
-    public boolean urge(Long eventId, LocalDateTime now) {
-        DrEvent event = drEventRepository.findByIdForUpdate(eventId).orElseThrow();
-        if (!CommCd.EvtStat.RUNNING.equals(event.getEventStatusCode()) || !now.isBefore(event.getEventEndDateTime())
-                || alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(eventId, CommCd.AlarmTyp.URGE)) {
-            return false;
+    public void urge(Long eventId, LocalDateTime now) {
+        DrEvent event = drEventRepository.findByIdForUpdate(eventId).orElseThrow(() -> new EventException(ErrorCode.NOT_FOUND_EVENT));
+        if (!CommCd.EvtStat.RUNNING.equals(event.getEventStatusCode()) || !now.isBefore(event.getEventEndDateTime())) {
+            throw new EventException(ErrorCode.EVENT_NOT_RUNNING);
         }
-        SettlementCalculator.Result result = SettlementCalculator.calculate(event.getBaselineKw(),
-                demandService.average5minKw(event.getSite().getSiteUuid(), event.getEventStartDateTime(), now),
-                event.getTargetReductionKw());
-        if (!result.measured() || Boolean.TRUE.equals(result.goalAchieved())) return false;
-
+        if (alarmHistoryRepository.existsByEvent_EventIdAndAlarmTypeCode(eventId, CommCd.AlarmTyp.URGE)) {
+            throw new EventException(ErrorCode.EVENT_URGE_ALREADY_SENT);
+        }
         List<UUID> participants = drEventParticipationRepository.findAllWithUserByEventId(eventId).stream()
                 .map(participation -> participation.getUser().getUserUuid())
                 .toList();
-        if (participants.isEmpty()) return false;
+        if (participants.isEmpty()) throw new EventException(ErrorCode.EVENT_NO_PARTICIPANT);
+
+        SettlementCalculator.Result result = SettlementCalculator.calculate(event.getBaselineKw(),
+                demandService.average5minKw(event.getSite().getSiteUuid(), event.getEventStartDateTime(), now),
+                event.getTargetReductionKw());
+        if (!result.measured()) throw new EventException(ErrorCode.EVENT_NOT_MEASURED);
+        if (Boolean.TRUE.equals(result.goalAchieved())) throw new EventException(ErrorCode.EVENT_GOAL_REACHED);
+
         alarmService.send(event, CommCd.AlarmTyp.URGE, participants, result);
         log.info("[event] {}차 감축 독려 알림 (감축량 {} kW, 목표 {} kW)", eventId, result.reductionKw(), event.getTargetReductionKw());
-        return true;
     }
 
     /** 종료 알림: 감축량이 정산과 달라지지 않게 마지막 계측값까지 들어온 뒤 보낸다. 기다려도 모자라면 정산과 같은 기준으로 보고, 그보다 적으면 "집계 중" */

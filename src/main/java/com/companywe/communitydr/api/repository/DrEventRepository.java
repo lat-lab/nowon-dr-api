@@ -36,10 +36,6 @@ public interface DrEventRepository extends JpaRepository<DrEvent, Long> {
             "and not exists (select a.alarmId from AlarmHistory a where a.event = e and a.alarmTypeCode = 'PLANNED')")
     List<DrEvent> findToNotify(@Param("now") LocalDateTime now);
 
-    /** 감축 독려를 볼 캠페인: 참여 마감 시각(캠페인 절반 시점)이 since ~ now 사이인 것 */
-    @Query("select e from DrEvent e where e.eventStatusCode = 'RUNNING' and e.joinCloseDateTime <= :now and e.joinCloseDateTime > :since " +
-            "and not exists (select a.alarmId from AlarmHistory a where a.event = e and a.alarmTypeCode = 'URGE')")
-    List<DrEvent> findToUrge(@Param("since") LocalDateTime since, @Param("now") LocalDateTime now);
 
     @Query("select e from DrEvent e where e.eventStatusCode = 'ENDED' and e.eventEndDateTime > :since " +
             "and not exists (select a.alarmId from AlarmHistory a where a.event = e and a.alarmTypeCode = 'END')")

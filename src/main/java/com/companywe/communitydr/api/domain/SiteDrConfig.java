@@ -43,9 +43,9 @@ public class SiteDrConfig extends BaseTimeEntity {
     @Column(name = "credit_streak_12", nullable = false)
     private Integer creditStreak12;
 
-    /** 원/kWh. 단지 전체 감축량에 곱해 참여 세대가 똑같이 나눈다 */
-    @Column(name = "credit_per_kwh", nullable = false)
-    private Integer creditPerKwh;
+    /** 원/kW. 이벤트를 발령할 때의 기본값 */
+    @Column(name = "credit_per_kw", nullable = false)
+    private Integer creditPerKw;
 
     /** 목표를 달성한 회차의 참여 세대마다 */
     @Column(name = "credit_goal", nullable = false)
