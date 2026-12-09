@@ -46,7 +46,6 @@ public class PowerStatusService {
         List<PowerStatusDto.ChartPoint> chart = List.of();
         double monthUsage = 0;
         Double thisMonthPeak = null;
-        Double billingBasis = null;
 
         if (meterId != null) {
             Timestamp todayStart = Timestamp.valueOf(today.atStartOfDay());
@@ -84,14 +83,6 @@ public class PowerStatusService {
                     meterId, CommCd.PeakPeriod.MONTH, Date.valueOf(monthStart));
             monthUsage = month.get("kwh") == null ? 0 : ((Number) month.get("kwh")).doubleValue();
             thisMonthPeak = round2(max(toDouble(month.get("mx")), todayMax));
-
-            // 기본요금 산정기준: 지난 12개월(이번 달 제외)의 월 피크 중 12·1·2·7·8·9월의 최대
-            billingBasis = round2(jdbcTemplate.queryForObject(
-                    "SELECT max(max_kw) FROM dr_peak WHERE meter_id = ? AND period_type = ? " +
-                            "   AND period_start >= ? AND period_start < ? " +
-                            "   AND extract(month FROM period_start) IN (12, 1, 2, 7, 8, 9)",
-                    Double.class, meterId, CommCd.PeakPeriod.MONTH,
-                    Date.valueOf(monthStart.minusMonths(12)), Date.valueOf(monthStart)));
         }
 
         return PowerStatusDto.builder()
@@ -103,7 +94,7 @@ public class PowerStatusService {
                 .todayPvKwh(findTodayPvKwh(siteUuid, today))
                 .demandChart(chart)
                 .progressive(ProgressiveCalculator.calculate(monthUsage, householdCount, findTiers(today), seasonOf(today)))
-                .peak(new PowerStatusDto.PeakDto(billingBasis, thisMonthPeak))
+                .peak(new PowerStatusDto.PeakDto(config == null ? null : config.getBillingBasisKw(), thisMonthPeak))
                 .basePower(new PowerStatusDto.BasePowerDto(todayMin, config == null ? null : config.getBasePowerKw()))
                 .build();
     }

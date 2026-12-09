@@ -79,7 +79,7 @@ public class PowerStatusDto {
     @Getter
     @AllArgsConstructor
     public static class PeakDto {
-        /** 기본요금 산정기준 */
+        /** 기본요금 산정기준 (건물 설정 값) */
         private Double billingBasisKw;
         private Double thisMonthKw;
     }

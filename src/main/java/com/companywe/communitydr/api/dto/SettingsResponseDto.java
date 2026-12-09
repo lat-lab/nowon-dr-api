@@ -15,7 +15,7 @@ public class SettingsResponseDto {
     private String siteName;
     private Boolean notiUseFlag;
     private String inquiryName;
-    private String inquiryTel;
+    private String inquiryEmail;
     /** 카카오 가입자는 비밀번호가 없다 */
     private String loginTypeCode;
 }

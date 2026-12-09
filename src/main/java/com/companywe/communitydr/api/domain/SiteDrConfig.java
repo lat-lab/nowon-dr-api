@@ -69,6 +69,10 @@ public class SiteDrConfig extends BaseTimeEntity {
     @Column(name = "base_power_kw")
     private Double basePowerKw;
 
+    /** 기본요금 산정기준. 기존 서비스(ZEMS)의 값을 넣어 둔다 */
+    @Column(name = "billing_basis_kw")
+    private Double billingBasisKw;
+
     @Column(name = "sponsor_text", length = 200)
     private String sponsorText;
 

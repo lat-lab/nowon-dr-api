@@ -88,7 +88,7 @@ public class AppMemberService {
                 .siteName(site.getSiteName())
                 .notiUseFlag(user.getNotiUseFlag())
                 .inquiryName(config == null ? null : config.getInquiryName())
-                .inquiryTel(config == null ? null : config.getInquiryTel())
+                .inquiryEmail(config == null ? null : config.getInquiryEmail())
                 .loginTypeCode(user.getLoginTypeCode())
                 .build();
     }
