@@ -1,5 +1,6 @@
 package com.companywe.communitydr.api.controller;
 
+import com.companywe.communitydr.api.dto.HouseholdRoleRequestDto;
 import com.companywe.communitydr.api.dto.SignupRejectRequestDto;
 import com.companywe.communitydr.api.service.AdminHouseholdService;
 import com.companywe.communitydr.api.util.PageParam;
@@ -53,6 +54,12 @@ public class AdminHouseholdController {
     @PutMapping("/{userUuid}/approve")
     public ResponseEntity approve(@PathVariable UUID userUuid) {
         adminHouseholdService.approve(userUuid);
+        return ResponseUtil.SUCCESS();
+    }
+
+    @PutMapping("/{userUuid}/household-role")
+    public ResponseEntity updateHouseholdRole(@PathVariable UUID userUuid, @RequestBody HouseholdRoleRequestDto request) {
+        adminHouseholdService.updateHouseholdRole(userUuid, request);
         return ResponseUtil.SUCCESS();
     }
 

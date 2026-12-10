@@ -3,6 +3,7 @@ package com.companywe.communitydr.api.service;
 import com.companywe.communitydr.api.domain.Resident;
 import com.companywe.communitydr.api.domain.Section;
 import com.companywe.communitydr.api.domain.Site;
+import com.companywe.communitydr.api.domain.Users;
 import com.companywe.communitydr.api.dto.ResidentImportDto;
 import com.companywe.communitydr.api.repository.ResidentRepository;
 import com.companywe.communitydr.api.repository.SectionRepository;
@@ -25,7 +26,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -40,8 +42,9 @@ class AdminResidentServiceTest {
     private final SectionRepository sectionRepository = mock(SectionRepository.class);
     private final ResidentMatcher residentMatcher = mock(ResidentMatcher.class);
     private final OperatorSiteService operatorSiteService = mock(OperatorSiteService.class);
+    private final HouseholdHeadGuard householdHeadGuard = mock(HouseholdHeadGuard.class);
     private final AdminResidentService service = new AdminResidentService(residentRepository, sectionRepository, residentMatcher,
-            mock(MobileNumberCipher.class), operatorSiteService, mock(AdminResidentQueryRepository.class));
+            householdHeadGuard, mock(MobileNumberCipher.class), operatorSiteService, mock(AdminResidentQueryRepository.class));
     private final List<Resident> inList = new ArrayList<>();
 
     @BeforeEach
@@ -55,6 +58,7 @@ class AdminResidentServiceTest {
         when(residentRepository.findAllBySection_SectionUuidAndDelDateTimeIsNull(SECTION)).thenReturn(inList);
         when(residentMatcher.isSamePerson(any(Resident.class), anyString(), any(LocalDate.class)))
                 .thenAnswer(call -> call.<Resident>getArgument(0).getResidentName().equals(call.getArgument(1)));
+        when(householdHeadGuard.findHeadAccount(SECTION)).thenReturn(Optional.empty());
     }
 
     /** 이미 명단에 있는 사람 */
@@ -91,72 +95,101 @@ class AdminResidentServiceTest {
         return dto.getRows().stream().map(ResidentImportDto.RowDto::getResult).toList();
     }
 
+    @SuppressWarnings("unchecked")
+    private List<Resident> saved() {
+        ArgumentCaptor<List<Resident>> captor = ArgumentCaptor.forClass(List.class);
+        verify(residentRepository).saveAll(captor.capture());
+        return captor.getValue();
+    }
+
     @Test
     void 구분과_접수방법을_함께_저장한다() throws IOException {
         ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "세대주", "오프라인"},
                 new String[]{"이주민", "세대원", "온라인"}), true);
 
         assertEquals(List.of("ADD", "ADD"), results(dto));
-        ArgumentCaptor<Resident> captor = ArgumentCaptor.forClass(Resident.class);
-        verify(residentRepository, org.mockito.Mockito.times(2)).save(captor.capture());
-        assertEquals("HEAD", captor.getAllValues().get(0).getHouseholdRoleCode());
-        assertEquals("OFFLINE", captor.getAllValues().get(0).getReceiptMethodCode());
-        assertEquals("MEMBER", captor.getAllValues().get(1).getHouseholdRoleCode());
-        assertEquals("ONLINE", captor.getAllValues().get(1).getReceiptMethodCode());
+        assertTrue(dto.getSaved());
+        List<Resident> saved = saved();
+        assertEquals("HEAD", saved.get(0).getHouseholdRoleCode());
+        assertEquals("OFFLINE", saved.get(0).getReceiptMethodCode());
+        assertEquals("MEMBER", saved.get(1).getHouseholdRoleCode());
+        assertEquals("ONLINE", saved.get(1).getReceiptMethodCode());
     }
 
     @Test
-    void 세대주가_있는_세대에_세대주를_또_올리면_그_줄은_오류다() throws IOException {
+    void 미리보기는_저장하지_않는다() throws IOException {
+        ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "세대주", null}), false);
+
+        assertEquals(List.of("ADD"), results(dto));
+        assertFalse(dto.getSaved());
+        verify(residentRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void 이미_명단에_있는_사람이_한_줄이라도_있으면_파일_전체를_저장하지_않는다() throws IOException {
+        Resident resident = listed(1L, "김주민", null, null);
+
+        ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "세대주", null},
+                new String[]{"이주민", "세대원", null}), true);
+
+        assertEquals(List.of("DUPLICATE", "ADD"), results(dto));
+        assertEquals(1, dto.getDuplicateCount());
+        assertFalse(dto.getSaved());
+        verify(residentRepository, never()).saveAll(any());
+        // 이미 있는 사람의 구분도 고치지 않는다
+        verify(resident, never()).updateHousehold(any(), any());
+    }
+
+    @Test
+    void 파일_안에서_같은_사람이_겹치면_파일_전체를_저장하지_않는다() throws IOException {
+        ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "세대원", null},
+                new String[]{"김주민", "세대원", null}), true);
+
+        assertEquals(List.of("ADD", "DUPLICATE"), results(dto));
+        assertFalse(dto.getSaved());
+        verify(residentRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void 세대주가_있는_세대에_세대주를_또_올리면_파일_전체를_저장하지_않는다() throws IOException {
         listed(1L, "김주민", "HEAD", null);
 
         ResidentImportDto dto = service.importResidents(file(new String[]{"이주민", "세대주", null},
-                new String[]{"박주민", "세대원", null}), false);
+                new String[]{"박주민", "세대원", null}), true);
 
         assertEquals(List.of("ERROR", "ADD"), results(dto));
         assertEquals(1, dto.getErrorCount());
+        assertFalse(dto.getSaved());
+        verify(residentRepository, never()).saveAll(any());
     }
 
     @Test
     void 파일_안에서_세대주가_둘이면_아래_줄은_오류다() throws IOException {
         ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "세대주", null},
-                new String[]{"이주민", "세대주", null}), false);
+                new String[]{"이주민", "세대주", null}), true);
 
         assertEquals(List.of("ADD", "ERROR"), results(dto));
+        assertFalse(dto.getSaved());
     }
 
     @Test
-    void 이미_명단에_있는_사람은_구분과_접수방법만_고친다() throws IOException {
-        Resident resident = listed(1L, "김주민", null, "OFFLINE");
+    void 명단에_없는_계정이_세대주로_가입해_있으면_세대주를_올릴_수_없다() throws IOException {
+        when(householdHeadGuard.findHeadAccount(SECTION)).thenReturn(Optional.of(mock(Users.class)));
 
-        ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "세대주", null}), true);
+        ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "세대주", null},
+                new String[]{"이주민", "세대원", null}), true);
 
-        assertEquals(List.of("UPDATE"), results(dto));
-        assertEquals(1, dto.getUpdateCount());
-        // 파일에 비워 둔 접수방법은 명단의 값을 그대로 둔다
-        verify(resident).updateHousehold("HEAD", "OFFLINE");
-        verify(residentRepository).saveAndFlush(resident);
-        verify(residentRepository, never()).save(any());
+        assertEquals(List.of("ERROR", "ADD"), results(dto));
+        assertFalse(dto.getSaved());
     }
 
     @Test
-    void 이미_명단에_있고_고칠_것이_없으면_건너뛴다() throws IOException {
-        Resident resident = listed(1L, "김주민", "MEMBER", null);
+    void 구분이나_접수방법을_잘못_적은_줄이_있으면_파일_전체를_저장하지_않는다() throws IOException {
+        ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "가족", null},
+                new String[]{"이주민", "세대원", null}), true);
 
-        ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "세대원", null},
-                new String[]{"김주민", null, null}), true);
-
-        assertEquals(List.of("DUPLICATE", "DUPLICATE"), results(dto));
-        verify(resident, never()).updateHousehold(any(), any());
-        assertNull(dto.getFileError());
-    }
-
-    @Test
-    void 세대주를_세대원으로_고친_뒤에는_다른_사람을_세대주로_올릴_수_있다() throws IOException {
-        listed(1L, "김주민", "HEAD", null);
-
-        ResidentImportDto dto = service.importResidents(file(new String[]{"김주민", "세대원", null},
-                new String[]{"이주민", "세대주", null}), false);
-
-        assertEquals(List.of("UPDATE", "ADD"), results(dto));
+        assertEquals(List.of("ERROR", "ADD"), results(dto));
+        assertFalse(dto.getSaved());
+        verify(residentRepository, never()).saveAll(any());
     }
 }

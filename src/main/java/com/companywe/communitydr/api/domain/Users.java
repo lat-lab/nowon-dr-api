@@ -74,6 +74,10 @@ public class Users extends BaseEntity {
     @Column(name = "join_route", length = 20)
     private String joinRouteCode;
 
+    /** HEAD 세대주 / MEMBER 세대원. 운영자와 구분을 받기 전에 가입한 계정은 null */
+    @Column(name = "household_role", length = 10)
+    private String householdRoleCode;
+
     /** 승인 또는 반려한 운영자 */
     @Column(name = "approved_by")
     private UUID approvedBy;
@@ -100,7 +104,7 @@ public class Users extends BaseEntity {
     @Builder
     public Users(String role, String userId, String pwd, String userName, String mobileNumber,
                  String email, String loginTypeCode, String kakaoId, String nickName, LocalDate birthDate,
-                 Site site, Section section, String statusCode, String joinRouteCode) {
+                 Site site, Section section, String statusCode, String joinRouteCode, String householdRoleCode) {
         this.role = role;
         this.userId = userId;
         this.pwd = pwd;
@@ -115,6 +119,7 @@ public class Users extends BaseEntity {
         this.section = section;
         this.statusCode = statusCode;
         this.joinRouteCode = joinRouteCode;
+        this.householdRoleCode = householdRoleCode;
         this.notiUseFlag = true;
         this.pwdResetDateTime = LocalDateTime.now();
         if (CommCd.UserStat.APPROVED.equals(statusCode)) {
@@ -167,6 +172,10 @@ public class Users extends BaseEntity {
         this.delDateTime = LocalDateTime.now();
         this.userId = "withdrawn:" + this.userUuid;
         this.kakaoId = null;
+    }
+
+    public void updateHouseholdRole(String householdRoleCode) {
+        this.householdRoleCode = householdRoleCode;
     }
 
     public void updateNotiUseFlag(Boolean notiUseFlag) {

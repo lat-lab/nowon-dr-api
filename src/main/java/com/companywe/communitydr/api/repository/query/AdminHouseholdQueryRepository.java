@@ -48,6 +48,8 @@ public class AdminHouseholdQueryRepository {
                 .userId(rs.getString("login_id"))
                 .loginTypeCode(rs.getString("login_type"))
                 .loginTypeName(rs.getString("login_type_name"))
+                .householdRoleCode(rs.getString("household_role"))
+                .householdRoleName(rs.getString("household_role_name"))
                 .joinRouteCode(rs.getString("join_route"))
                 .joinRouteName(rs.getString("join_route_name"))
                 .statusCode(status)
@@ -68,7 +70,8 @@ public class AdminHouseholdQueryRepository {
     public List<AdminHouseholdDto.ItemDto> findAll(UUID siteUuid, String keyword, String status, Integer offset, Integer limit) {
         MapSqlParameterSource params = params(siteUuid, keyword, status);
         String sql =
-                "SELECT u.id, u.name, u.birth_date, u.phone, u.login_id, u.login_type, u.join_route, u.status, " +
+                "SELECT u.id, u.name, u.birth_date, u.phone, u.login_id, u.login_type, u.join_route, u.status, u.household_role, " +
+                "       (SELECT d.name FROM dr_code d WHERE d.type = 'HOUSEHOLD_ROLE' AND d.code = u.household_role) AS household_role_name, " +
                 "       u.created_at, u.approved_at, u.reject_reason, " +
                 "       " + DONG + " AS dong, " + HO + " AS ho, " +
                 "       (SELECT d.name FROM dr_code d WHERE d.type = 'LOGIN_TYPE' AND d.code = u.login_type) AS login_type_name, " +

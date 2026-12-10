@@ -30,7 +30,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -43,7 +42,7 @@ public class AdminResidentService {
     /** dr_resident.name 의 길이 */
     private static final int NAME_MAX = 20;
     /** 엑셀 올리기의 줄별 결과 */
-    private static final String IMPORT_ADD = "ADD", IMPORT_UPDATE = "UPDATE", IMPORT_DUPLICATE = "DUPLICATE", IMPORT_ERROR = "ERROR";
+    private static final String IMPORT_ADD = "ADD", IMPORT_DUPLICATE = "DUPLICATE", IMPORT_ERROR = "ERROR";
     private static final Set<String> HOUSEHOLD_ROLES = Set.of(CommCd.HouseholdRole.HEAD, CommCd.HouseholdRole.MEMBER);
     private static final Set<String> RECEIPT_METHODS = Set.of(CommCd.ReceiptMethod.OFFLINE, CommCd.ReceiptMethod.ONLINE);
     private static final String HEAD_EXISTS = "이 세대에는 세대주가 이미 있습니다 (세대주는 세대당 1명).";
@@ -51,6 +50,7 @@ public class AdminResidentService {
     private final ResidentRepository residentRepository;
     private final SectionRepository sectionRepository;
     private final ResidentMatcher residentMatcher;
+    private final HouseholdHeadGuard householdHeadGuard;
     private final MobileNumberCipher mobileNumberCipher;
     private final OperatorSiteService operatorSiteService;
     private final AdminResidentQueryRepository adminResidentQueryRepository;
@@ -104,10 +104,10 @@ public class AdminResidentService {
         }
         // 겹치는 줄은 옮겨 갈 세대에서 찾는다
         checkDuplicated(section.getSectionUuid(), residentId, request);
-        checkHead(section.getSectionUuid(), residentId, request.getHouseholdRoleCode());
+        checkHead(section.getSectionUuid(), resident, request.getHouseholdRoleCode());
 
         resident.update(request.getResidentName().trim(), request.getBirthDate(), encrypt(request.getMobileNumber()), consentDateTime(request));
-        resident.updateHousehold(blankToNull(request.getHouseholdRoleCode()), blankToNull(request.getReceiptMethodCode()));
+        updateHousehold(resident, blankToNull(request.getHouseholdRoleCode()), blankToNull(request.getReceiptMethodCode()));
         if (sectionChanged) {
             resident.updateSection(section);
         }
@@ -121,8 +121,9 @@ public class AdminResidentService {
     }
 
     /**
-     * save 가 false 면 저장하지 않고 줄마다 결과만 돌려준다(미리보기). 파일 안에서 겹친 줄은 처음 것만 넣고, 오류 줄이 있어도 나머지 줄은 넣는다.
-     * 이미 명단에 있는 사람은 파일에 적힌 구분·접수방법이 다를 때만 그 두 값을 고친다. 세대주는 세대당 1명이라 위에서부터 차례로 본다.
+     * save 가 false 면 저장하지 않고 줄마다 결과만 돌려준다(미리보기).
+     * 겹치는 줄(이미 명단에 있음, 파일 안에서 겹침)이나 오류 줄이 하나라도 있으면 파일 전체를 저장하지 않는다 (saved 가 false 로 돌아간다).
+     * 세대주는 세대당 1명이라 위에서부터 차례로 본다.
      */
     @Transactional
     public ResidentImportDto importResidents(InputStream in, boolean save) {
@@ -131,23 +132,22 @@ public class AdminResidentService {
             rows = ResidentExcelReader.read(in);
         } catch (ResidentExcelReader.InvalidFileException e) {
             return ResidentImportDto.builder().saved(false).fileError(e.getMessage())
-                    .total(0).addCount(0).updateCount(0).duplicateCount(0).errorCount(0).rows(List.of()).build();
+                    .total(0).addCount(0).duplicateCount(0).errorCount(0).rows(List.of()).build();
         }
 
         UUID siteUuid = operatorSiteService.getSite().getSiteUuid();
         Map<String, Optional<Section>> sections = new HashMap<>();
         Map<UUID, List<Resident>> existing = new HashMap<>();
         Set<String> inFile = new HashSet<>();
-        // 세대마다 지금 세대주인 줄 ("r" + 명단 번호 또는 "f" + 파일 줄 번호, 없으면 "")
-        Map<UUID, String> heads = new HashMap<>();
+        // 세대주가 이미 있는 세대 (명단, 가입한 계정, 파일의 위쪽 줄)
+        Map<UUID, Boolean> heads = new HashMap<>();
         List<ResidentImportDto.RowDto> results = new ArrayList<>();
-        int add = 0, update = 0, duplicate = 0, error = 0;
+        List<Resident> toSave = new ArrayList<>();
+        int duplicate = 0, error = 0;
 
         for (ResidentExcelReader.ResidentRow row : rows) {
             String result = IMPORT_ADD, message = null;
             Section section = null;
-            Resident found = null;
-            String role = row.householdRoleCode(), receipt = row.receiptMethodCode();
             if (row.error() != null) {
                 result = IMPORT_ERROR;
                 message = row.error();
@@ -158,70 +158,49 @@ public class AdminResidentService {
                     result = IMPORT_ERROR;
                     message = row.dong() + "동 " + row.ho() + "호를 찾을 수 없습니다.";
                 } else {
-                    List<Resident> same = existing.computeIfAbsent(section.getSectionUuid(),
+                    UUID sectionUuid = section.getSectionUuid();
+                    List<Resident> same = existing.computeIfAbsent(sectionUuid,
                             uuid -> residentRepository.findAllBySection_SectionUuidAndDelDateTimeIsNull(uuid));
-                    found = same.stream().filter(r -> residentMatcher.isSamePerson(r, row.residentName(), row.birthDate()))
-                            .findFirst().orElse(null);
-                    // 파일에 비워 둔 값은 명단의 값을 그대로 둔다
-                    if (found != null && role == null) role = found.getHouseholdRoleCode();
-                    if (found != null && receipt == null) receipt = found.getReceiptMethodCode();
-                    boolean changed = found != null && (!Objects.equals(role, found.getHouseholdRoleCode())
-                            || !Objects.equals(receipt, found.getReceiptMethodCode()));
-                    String self = found != null ? "r" + found.getResidentId() : "f" + row.rowNo();
-                    String head = heads.computeIfAbsent(section.getSectionUuid(), uuid -> same.stream()
-                            .filter(r -> CommCd.HouseholdRole.HEAD.equals(r.getHouseholdRoleCode()))
-                            .findFirst().map(r -> "r" + r.getResidentId()).orElse(""));
-
-                    if (!inFile.add(section.getSectionUuid() + "/" + row.residentName().replaceAll("\\s+", "") + "/" + row.birthDate())) {
+                    boolean inList = same.stream().anyMatch(r -> residentMatcher.isSamePerson(r, row.residentName(), row.birthDate()));
+                    boolean isHead = CommCd.HouseholdRole.HEAD.equals(row.householdRoleCode());
+                    if (inList || !inFile.add(sectionUuid + "/" + row.residentName().replaceAll("\\s+", "") + "/" + row.birthDate())) {
                         result = IMPORT_DUPLICATE;
-                        message = found != null ? "이미 명단에 있습니다." : "파일 안에서 겹칩니다 (위의 줄만 넣습니다).";
-                    } else if (CommCd.HouseholdRole.HEAD.equals(role) && !head.isEmpty() && !head.equals(self)) {
+                        message = inList ? "이미 명단에 있습니다." : "파일 안에서 위의 줄과 겹칩니다.";
+                    } else if (isHead && heads.computeIfAbsent(sectionUuid, uuid -> hasHead(same, uuid))) {
                         result = IMPORT_ERROR;
                         message = HEAD_EXISTS;
-                    } else if (found != null && !changed) {
-                        result = IMPORT_DUPLICATE;
-                        message = "이미 명단에 있습니다.";
-                    } else {
-                        if (found != null) {
-                            result = IMPORT_UPDATE;
-                            message = "이미 명단에 있어 구분·접수방법만 고칩니다.";
-                        }
-                        if (CommCd.HouseholdRole.HEAD.equals(role)) heads.put(section.getSectionUuid(), self);
-                        else if (head.equals(self)) heads.put(section.getSectionUuid(), "");
+                    } else if (isHead) {
+                        heads.put(sectionUuid, true);
                     }
                 }
             }
 
             if (IMPORT_ADD.equals(result)) {
-                add++;
-                if (save) {
-                    residentRepository.save(Resident.builder()
-                            .section(section)
-                            .residentName(row.residentName())
-                            .birthDate(row.birthDate())
-                            .mobileNumber(encrypt(row.mobileNumber()))
-                            .consentDateTime(row.consentDate() == null ? null : row.consentDate().atStartOfDay())
-                            .householdRoleCode(role)
-                            .receiptMethodCode(receipt)
-                            .build());
-                }
-            } else if (IMPORT_UPDATE.equals(result)) {
-                update++;
-                if (save) {
-                    // 세대주가 바뀌는 순서대로 DB 에 써야 세대당 1명 제약에 걸리지 않는다
-                    found.updateHousehold(role, receipt);
-                    residentRepository.saveAndFlush(found);
-                }
+                toSave.add(Resident.builder()
+                        .section(section)
+                        .residentName(row.residentName())
+                        .birthDate(row.birthDate())
+                        .mobileNumber(encrypt(row.mobileNumber()))
+                        .consentDateTime(row.consentDate() == null ? null : row.consentDate().atStartOfDay())
+                        .householdRoleCode(row.householdRoleCode())
+                        .receiptMethodCode(row.receiptMethodCode())
+                        .build());
             } else if (IMPORT_DUPLICATE.equals(result)) {
                 duplicate++;
             } else {
                 error++;
             }
             results.add(new ResidentImportDto.RowDto(row.rowNo(), row.dong(), row.ho(), row.residentName(), row.birthDate(),
-                    ResidentMatcher.formatMobile(row.mobileNumber()), row.consentDate(), role, receipt, result, message));
+                    ResidentMatcher.formatMobile(row.mobileNumber()), row.consentDate(),
+                    row.householdRoleCode(), row.receiptMethodCode(), result, message));
         }
-        return ResidentImportDto.builder().saved(save).total(rows.size())
-                .addCount(add).updateCount(update).duplicateCount(duplicate).errorCount(error).rows(results).build();
+
+        boolean saved = save && duplicate == 0 && error == 0 && !toSave.isEmpty();
+        if (saved) {
+            residentRepository.saveAll(toSave);
+        }
+        return ResidentImportDto.builder().saved(saved).total(rows.size())
+                .addCount(toSave.size()).duplicateCount(duplicate).errorCount(error).rows(results).build();
     }
 
     private Section findSection(String dong, String ho) {
@@ -248,15 +227,28 @@ public class AdminResidentService {
         }
     }
 
-    /** 세대주는 세대당 1명 (selfId 는 고치는 줄 자신) */
-    private void checkHead(UUID sectionUuid, Long selfId, String householdRoleCode) {
+    /** 세대주는 세대당 1명. 명단의 다른 줄과 가입한 다른 계정을 함께 본다 (self 는 고치는 줄 자신, 새 줄이면 null) */
+    private void checkHead(UUID sectionUuid, Resident self, String householdRoleCode) {
         if (!CommCd.HouseholdRole.HEAD.equals(householdRoleCode)) return;
-        boolean exists = residentRepository.findAllBySection_SectionUuidAndDelDateTimeIsNull(sectionUuid).stream()
-                .anyMatch(resident -> !resident.getResidentId().equals(selfId)
-                        && CommCd.HouseholdRole.HEAD.equals(resident.getHouseholdRoleCode()));
-        if (exists) {
+        Long selfId = self == null ? null : self.getResidentId();
+        UUID selfUserUuid = self != null && isJoined(self) ? self.getUser().getUserUuid() : null;
+        if (householdHeadGuard.hasOtherHead(sectionUuid, selfId, selfUserUuid)) {
             throw new UserException(ErrorCode.DUPLICATED_HOUSEHOLD_HEAD);
         }
+    }
+
+    /** 가입한 계정이 연결된 줄은 계정의 구분도 같이 바꾼다 (구분을 비우면 계정은 그대로 둔다) */
+    private void updateHousehold(Resident resident, String householdRoleCode, String receiptMethodCode) {
+        resident.updateHousehold(householdRoleCode, receiptMethodCode);
+        if (householdRoleCode != null && isJoined(resident)) {
+            resident.getUser().updateHouseholdRole(householdRoleCode);
+        }
+    }
+
+    /** 세대에 세대주가 있는지: 명단의 줄과 가입한 계정을 함께 본다 */
+    private boolean hasHead(List<Resident> residents, UUID sectionUuid) {
+        return residents.stream().anyMatch(resident -> CommCd.HouseholdRole.HEAD.equals(resident.getHouseholdRoleCode()))
+                || householdHeadGuard.findHeadAccount(sectionUuid).isPresent();
     }
 
     /** 이름과 생년월일이 있어야 가입할 때 대조할 수 있다 */

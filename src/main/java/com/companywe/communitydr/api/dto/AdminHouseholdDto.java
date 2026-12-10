@@ -36,6 +36,8 @@ public class AdminHouseholdDto {
         private String userId;
         private String loginTypeCode;
         private String loginTypeName;
+        private String householdRoleCode;
+        private String householdRoleName;
         private String joinRouteCode;
         private String joinRouteName;
         private String statusCode;

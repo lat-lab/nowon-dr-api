@@ -7,7 +7,7 @@ import lombok.Getter;
 import java.time.LocalDate;
 import java.util.List;
 
-/** 사전 등록 명단 엑셀 올리기 결과 (미리보기와 저장이 같은 모양) */
+/** 사전 등록 명단 엑셀 올리기 결과 (미리보기와 저장이 같은 모양). 겹치거나 오류인 줄이 있으면 저장되지 않는다 */
 @Getter
 @Builder
 @AllArgsConstructor
@@ -17,7 +17,6 @@ public class ResidentImportDto {
     private String fileError;
     private Integer total;
     private Integer addCount;
-    private Integer updateCount;
     private Integer duplicateCount;
     private Integer errorCount;
     private List<RowDto> rows;
@@ -35,7 +34,7 @@ public class ResidentImportDto {
         private LocalDate consentDate;
         private String householdRoleCode;
         private String receiptMethodCode;
-        /** ADD 추가 / UPDATE 구분·접수방법 고침 / DUPLICATE 이미 있음 / ERROR 오류 */
+        /** ADD 추가 / DUPLICATE 겹침 / ERROR 오류 */
         private String result;
         private String message;
     }

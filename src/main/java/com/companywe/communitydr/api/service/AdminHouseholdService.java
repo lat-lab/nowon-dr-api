@@ -4,6 +4,7 @@ import com.companywe.communitydr.api.constant.CommCd;
 import com.companywe.communitydr.api.domain.Resident;
 import com.companywe.communitydr.api.domain.Users;
 import com.companywe.communitydr.api.dto.AdminHouseholdDto;
+import com.companywe.communitydr.api.dto.HouseholdRoleRequestDto;
 import com.companywe.communitydr.api.dto.ResetPasswordResponseDto;
 import com.companywe.communitydr.api.dto.SignupRejectRequestDto;
 import com.companywe.communitydr.api.error.ErrorCode;
@@ -44,6 +45,7 @@ public class AdminHouseholdService {
     private final BCryptPasswordEncoder passwordEncoder;
     private final TokenService tokenService;
     private final SignupService signupService;
+    private final HouseholdHeadGuard householdHeadGuard;
     private final OperatorSiteService operatorSiteService;
     private final AdminHouseholdQueryRepository adminHouseholdQueryRepository;
 
@@ -70,6 +72,7 @@ public class AdminHouseholdService {
                     item.getDong(),
                     item.getHo(),
                     item.getUserName(),
+                    nameOrCode(item.getHouseholdRoleName(), item.getHouseholdRoleCode()),
                     item.getBirthDate() == null ? null : item.getBirthDate().toString(),
                     item.getMobileNumber(),
                     item.getUserId(),
@@ -81,7 +84,7 @@ public class AdminHouseholdService {
                     item.getRejectReason()));
         }
         return ExcelUtil.write("참여자 관리",
-                List.of("동", "호", "이름", "생년월일", "전화번호", "아이디", "가입 방법", "가입 경로", "상태", "가입 일시", "승인 일시", "반려 사유"),
+                List.of("동", "호", "이름", "구분", "생년월일", "전화번호", "아이디", "가입 방법", "가입 경로", "상태", "가입 일시", "승인 일시", "반려 사유"),
                 rows);
     }
 
@@ -102,6 +105,27 @@ public class AdminHouseholdService {
         }
         Users user = findPendingMember(userUuid);
         user.reject(AuthenticationUtil.getUserUuid(), request.getRejectReason().trim());
+    }
+
+    /** 계정의 구분(세대주·세대원)을 바꾼다. 세대주는 세대당 1명이고, 명단에 연결된 줄이 있으면 그 줄도 같이 바꾼다 */
+    @Transactional
+    public void updateHouseholdRole(UUID userUuid, HouseholdRoleRequestDto request) {
+        String role = request == null ? null : request.getHouseholdRoleCode();
+        if (!(CommCd.HouseholdRole.HEAD.equals(role) || CommCd.HouseholdRole.MEMBER.equals(role))) {
+            throw new CommonException(ErrorCode.INVALID_PARAMETER);
+        }
+        Users user = findMember(userUuid);
+        if (user.getSection() == null) {
+            throw new CommonException(ErrorCode.INVALID_PARAMETER);
+        }
+        List<Resident> linked = residentRepository.findAllByUser_UserUuid(userUuid).stream()
+                .filter(resident -> resident.getDelDateTime() == null).toList();
+        if (CommCd.HouseholdRole.HEAD.equals(role) && householdHeadGuard.hasOtherHead(user.getSection().getSectionUuid(),
+                linked.isEmpty() ? null : linked.get(0).getResidentId(), userUuid)) {
+            throw new UserException(ErrorCode.DUPLICATED_HOUSEHOLD_HEAD);
+        }
+        user.updateHouseholdRole(role);
+        linked.forEach(resident -> resident.updateHousehold(role, resident.getReceiptMethodCode()));
     }
 
     /** 반려된 계정만 지운다. 탈퇴와 같은 방식이라 같은 이메일·카카오로 다시 가입 신청할 수 있다 */

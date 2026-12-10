@@ -86,6 +86,7 @@ public class AppMemberService {
                 .dong(section.getDong())
                 .ho(section.getHo())
                 .siteName(site.getSiteName())
+                .householdRoleCode(user.getHouseholdRoleCode())
                 .notiUseFlag(user.getNotiUseFlag())
                 .inquiryName(config == null ? null : config.getInquiryName())
                 .inquiryEmail(config == null ? null : config.getInquiryEmail())

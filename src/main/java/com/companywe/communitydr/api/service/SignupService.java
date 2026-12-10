@@ -60,6 +60,7 @@ public class SignupService {
     private final UserTermsAgreementRepository userTermsAgreementRepository;
     private final CreditHistoryRepository creditHistoryRepository;
     private final ResidentMatcher residentMatcher;
+    private final HouseholdHeadGuard householdHeadGuard;
     private final BCryptPasswordEncoder passwordEncoder;
 
     public SignupOptionsResponseDto getOptions() {
@@ -102,7 +103,7 @@ public class SignupService {
         Users user = register(
                 parseUuid(request.getSiteUuid()), request.getDong(), request.getHo(),
                 request.getUserName().trim(), request.getMobileNumber(), request.getBirthDate(),
-                request.getAgreedTermsIds(), Set.of(CommCd.TermsTyp.SERVICE, CommCd.TermsTyp.PRIVACY),
+                request.getHouseholdRoleCode(), request.getAgreedTermsIds(), Set.of(CommCd.TermsTyp.SERVICE, CommCd.TermsTyp.PRIVACY),
                 Users.builder()
                         .userId(userId)
                         .pwd(passwordEncoder.encode(request.getPwd().toLowerCase()))
@@ -118,15 +119,17 @@ public class SignupService {
     /**
      * 이메일 가입과 카카오 가입이 같이 쓰는 가입 처리. 명단에 이름·생년월일·세대가 모두 맞는 줄이 있으면 승인(사전 등록)하고 가입 크레딧을 준다.
      * 없으면 확인 중(관리사무소 승인)으로 가입되고, 가입 크레딧은 운영자가 승인할 때 준다.
+     * 구분(세대주·세대원)은 명단에 적혀 있으면 명단의 값을 쓰고, 세대주는 세대당 1명이라 이미 있으면 가입되지 않는다.
      */
     @Transactional
     public Users register(UUID siteUuid, String dong, String ho, String userName, String mobileNumber,
-                          String birthDate, List<Long> agreedTermsIds, Set<String> requiredTermsTypes,
+                          String birthDate, String householdRoleCode, List<Long> agreedTermsIds, Set<String> requiredTermsTypes,
                           Users.UsersBuilder userBuilder) {
         // 명단과 맞지 않아도 계정이 만들어지므로, 관리사무소가 확인할 이름과 전화번호는 꼭 있어야 한다
         String name = userName == null ? "" : userName.trim();
         if (name.isEmpty() || name.length() > NAME_MAX || MobileNumberCipher.normalize(mobileNumber).isEmpty()
-                || isBlank(dong) || isBlank(ho)) {
+                || isBlank(dong) || isBlank(ho)
+                || !(CommCd.HouseholdRole.HEAD.equals(householdRoleCode) || CommCd.HouseholdRole.MEMBER.equals(householdRoleCode))) {
             throw new CommonException(ErrorCode.INVALID_PARAMETER);
         }
         // 만 14세 이상만 가입할 수 있다 (화면의 확인과 별개로 생년월일로 다시 본다)
@@ -157,6 +160,12 @@ public class SignupService {
 
         Optional<Resident> resident = residentMatcher.match(section.getSectionUuid(), name, birth);
         boolean preRegistered = resident.isPresent();
+        // 명단에 구분이 적혀 있으면 관리사무소가 확인한 그 값을 쓴다
+        String householdRole = resident.map(Resident::getHouseholdRoleCode).orElse(householdRoleCode);
+        if (CommCd.HouseholdRole.HEAD.equals(householdRole) && householdHeadGuard.hasOtherHead(section.getSectionUuid(),
+                resident.map(Resident::getResidentId).orElse(null), null)) {
+            throw new UserException(ErrorCode.HOUSEHOLD_HEAD_EXISTS);
+        }
 
         Users candidate = userBuilder
                 .role(PermissionCd.MEMBER.name())
@@ -166,6 +175,7 @@ public class SignupService {
                 .section(section)
                 .statusCode(preRegistered ? CommCd.UserStat.APPROVED : CommCd.UserStat.PENDING)
                 .joinRouteCode(preRegistered ? CommCd.JoinRoute.PRE_REGISTERED : CommCd.JoinRoute.OFFICE_APPROVED)
+                .householdRoleCode(householdRole)
                 .build();
         if (usersRepository.existsByUserId(candidate.getUserId())) {
             throw new UserException(ErrorCode.DUPLICATED_USER_ID);
@@ -179,10 +189,16 @@ public class SignupService {
             // 아이디 중복(dr_user_login_id_un)일 때만 그렇게 안내한다. 다른 제약 위반(길이 초과 등)은 그대로 올린다
             String cause = String.valueOf(e.getMostSpecificCause().getMessage());
             if (cause.contains("login_id")) throw new UserException(ErrorCode.DUPLICATED_USER_ID);
+            // 같은 세대에서 두 사람이 거의 동시에 세대주로 가입한 경우
+            if (cause.contains("dr_user_head_un")) throw new UserException(ErrorCode.HOUSEHOLD_HEAD_EXISTS);
             throw e;
         }
         if (preRegistered) {
             resident.get().link(user);
+            // 명단에 구분이 비어 있었으면 가입할 때 고른 값으로 채운다
+            if (resident.get().getHouseholdRoleCode() == null) {
+                resident.get().updateHousehold(householdRole, resident.get().getReceiptMethodCode());
+            }
         }
 
         for (Terms terms : allTerms) {

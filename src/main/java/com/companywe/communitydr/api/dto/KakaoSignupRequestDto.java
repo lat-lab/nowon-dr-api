@@ -16,5 +16,7 @@ public class KakaoSignupRequestDto {
     private String ho;
     /** "2001-03-15" 형식 */
     private String birthDate;
+    /** HEAD 세대주 / MEMBER 세대원 */
+    private String householdRoleCode;
     private List<Long> agreedTermsIds;
 }

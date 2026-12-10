@@ -52,6 +52,7 @@ class KakaoAuthServiceTest {
         request.setDong("101");
         request.setHo("101");
         request.setBirthDate("1985-03-15");
+        request.setHouseholdRoleCode("HEAD");
         request.setAgreedTermsIds(List.of(1L, 2L, 3L));
         return request;
     }
@@ -109,14 +110,14 @@ class KakaoAuthServiceTest {
         when(kakaoClient.isEnabled()).thenReturn(true);
         when(redisUtil.getValue("kakao:signup:token")).thenReturn(
                 "{\"kakaoId\":\"990011\",\"userName\":\"홍길동\",\"email\":\"hong@kakao.com\",\"mobileNumber\":\"+82 10-1234-5678\",\"nickName\":\"길동이\"}");
-        when(signupService.register(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(created);
+        when(signupService.register(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(created);
         when(tokenService.issue(created)).thenReturn(TokenResponseDto.builder().accessToken("a").refreshToken("r").build());
 
         SignupResponseDto response = service.signup(signupRequest("token"));
 
         ArgumentCaptor<Users.UsersBuilder> builder = ArgumentCaptor.forClass(Users.UsersBuilder.class);
         verify(signupService).register(eq(UUID.fromString(SITE)), eq("101"), eq("101"),
-                eq("홍길동"), eq("01012345678"), eq("1985-03-15"), eq(List.of(1L, 2L, 3L)),
+                eq("홍길동"), eq("01012345678"), eq("1985-03-15"), eq("HEAD"), eq(List.of(1L, 2L, 3L)),
                 eq(Set.of("SERVICE", "PRIVACY", "KAKAO")), builder.capture());
         Users user = builder.getValue().build();
         assertEquals("hong@kakao.com", user.getUserId());
@@ -140,7 +141,7 @@ class KakaoAuthServiceTest {
         when(kakaoClient.isEnabled()).thenReturn(true);
         when(redisUtil.getValue("kakao:signup:token")).thenReturn(
                 "{\"kakaoId\":\"990011\",\"userName\":\"홍길동\",\"email\":\"hong@kakao.com\",\"mobileNumber\":\"+82 10-1234-5678\",\"nickName\":\"길동이\"}");
-        when(signupService.register(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(created);
+        when(signupService.register(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(created);
         when(tokenService.issue(created)).thenReturn(TokenResponseDto.builder().accessToken("a").refreshToken("r").build());
 
         SignupResponseDto response = service.signup(signupRequest("token"));

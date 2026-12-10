@@ -115,7 +115,7 @@ public class KakaoAuthService {
         Users user = signupService.register(
                 siteUuid, request.getDong(), request.getHo(),
                 profile.getUserName(), MobileNumberCipher.normalize(profile.getMobileNumber()), request.getBirthDate(),
-                request.getAgreedTermsIds(),
+                request.getHouseholdRoleCode(), request.getAgreedTermsIds(),
                 Set.of(CommCd.TermsTyp.SERVICE, CommCd.TermsTyp.PRIVACY, CommCd.TermsTyp.KAKAO),
                 Users.builder()
                         .userId(userId)

@@ -138,7 +138,7 @@ public final class ResidentExcelReader {
                     "구분: 세대주 또는 세대원 (세대주는 한 세대에 1명만, 비워도 됩니다)",
                     "접수방법: 오프라인(종이, 현장) 또는 온라인(구글 폼) (비워도 됩니다)",
                     "가입할 때 입력한 이름·생년월일·동·호수가 명단과 같으면 바로 승인됩니다.",
-                    "같은 세대에 이름·생년월일이 같은 사람이 이미 있으면 구분·접수방법만 고치고, 고칠 것이 없으면 건너뜁니다.",
+                    "이미 명단에 있는 사람이나 잘못 적은 줄이 하나라도 있으면 파일 전체가 올라가지 않습니다. 고친 뒤 다시 올려 주세요.",
             };
             for (int i = 0; i < lines.length; i++) guide.createRow(i).createCell(0).setCellValue(lines[i]);
             guide.setColumnWidth(0, 80 * 256);

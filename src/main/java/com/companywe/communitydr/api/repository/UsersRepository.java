@@ -27,4 +27,9 @@ public interface UsersRepository extends JpaRepository<Users, UUID> {
     @Query("select u from Users u where u.section.sectionUuid = :sectionUuid and u.delDateTime is null " +
             "and u.role = 'MEMBER' and u.statusCode = 'APPROVED'")
     List<Users> findApprovedBySection(@Param("sectionUuid") UUID sectionUuid);
+
+    /** 세대의 세대주 계정 (확인 중·승인). 세대당 1명이라 많아야 하나다 */
+    @Query("select u from Users u where u.section.sectionUuid = :sectionUuid and u.delDateTime is null " +
+            "and u.role = 'MEMBER' and u.householdRoleCode = 'HEAD' and u.statusCode in ('PENDING', 'APPROVED')")
+    List<Users> findHeadsBySection(@Param("sectionUuid") UUID sectionUuid);
 }

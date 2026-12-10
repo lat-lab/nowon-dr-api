@@ -52,6 +52,7 @@ public enum ErrorCode {
     USER_NOT_PENDING,
     DUPLICATED_RESIDENT,
     DUPLICATED_HOUSEHOLD_HEAD,
+    HOUSEHOLD_HEAD_EXISTS,
     UNDER_AGE,
 
     // 절전 캠페인
