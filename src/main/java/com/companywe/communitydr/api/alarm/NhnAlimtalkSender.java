@@ -53,7 +53,7 @@ public class NhnAlimtalkSender implements AlarmSender {
                              @Value("${cdr.alimtalk.app-key:}") String appKey,
                              @Value("${cdr.alimtalk.secret-key:}") String secretKey,
                              @Value("${cdr.alimtalk.sender-key:}") String senderKey,
-                             @Value("${cdr.alimtalk.template.planned:CDR_PLANNED}") String plannedCode,
+                             @Value("${cdr.alimtalk.template.planned:CDR_PLANNED2}") String plannedCode,
                              @Value("${cdr.alimtalk.template.start:CDR_START}") String startCode,
                              @Value("${cdr.alimtalk.template.join:CDR_JOIN}") String joinCode,
                              @Value("${cdr.alimtalk.template.urge:CDR_URGE}") String urgeCode,

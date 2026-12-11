@@ -78,7 +78,7 @@ cdr:
     sender-key: ${NHN_ALIMTALK_SENDER_KEY:}
     # 알림 종류별 템플릿 코드. NHN Cloud 콘솔에 등록한 코드와 같아야 한다
     template:
-      planned: CDR_PLANNED
+      planned: CDR_PLANNED2
       start: CDR_START
       join: CDR_JOIN
       urge: CDR_URGE
